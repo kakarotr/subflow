@@ -1,0 +1,2594 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SubFlow MVP — 交互原型图</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    :root {
+      --background: #ffffff;
+      --content: #fafafa;
+      --card: #ffffff;
+      --sidebar: #f4f4f5;
+      --border: #e4e4e7;
+      --card-border: #e4e4e7;
+      --foreground: #18181b;
+      --muted-foreground: #71717a;
+      --placeholder: #a1a1aa;
+      --primary: #006fee;
+      --primary-foreground: #ffffff;
+      --secondary: #f4f4f5;
+      --secondary-foreground: #18181b;
+      --accent: #006fee;
+      --link: #006fee;
+      --success: #17c964;
+      --warning: #d97706;
+      --error: #dc2626;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #09090b;
+        --content: #121215;
+        --card: #18181b;
+        --sidebar: #111114;
+        --border: #27272a;
+        --card-border: #27272a;
+        --foreground: #f4f4f5;
+        --muted-foreground: #a1a1aa;
+        --placeholder: #71717a;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --secondary: #27272a;
+        --secondary-foreground: #f4f4f5;
+        --accent: #3b82f6;
+        --link: #60a5fa;
+        --success: #22c55e;
+        --warning: #f59e0b;
+        --error: #ef4444;
+      }
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    /* HeroUI v3 4px radius & hairline studio surfaces using host-injected semantic tokens */
+    .sf-card {
+      background: var(--card);
+      border: 1px solid var(--card-border);
+      border-radius: 0.25rem;
+    }
+
+    .sf-surface {
+      background: var(--content);
+      border: 1px solid var(--border);
+      border-radius: 0.25rem;
+    }
+
+    .sf-input {
+      background: var(--background);
+      color: var(--foreground);
+      border: 1px solid var(--border);
+      border-radius: 0.25rem;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .sf-input::placeholder {
+      color: var(--placeholder);
+    }
+
+    .sf-input:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 22%, transparent);
+    }
+
+    .sf-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.375rem;
+      border-radius: 0.25rem;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      line-height: 1.25;
+      padding: 0.5rem 0.875rem;
+      cursor: pointer;
+      transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+      white-space: nowrap;
+    }
+
+    .sf-btn:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .sf-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    .sf-btn-sm {
+      font-size: 0.75rem;
+      padding: 0.3125rem 0.625rem;
+    }
+
+    .sf-btn-primary {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border: 1px solid var(--primary);
+    }
+
+    .sf-btn-primary:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--primary) 88%, var(--foreground));
+    }
+
+    .sf-btn-secondary {
+      background: var(--secondary);
+      color: var(--secondary-foreground);
+      border: 1px solid var(--border);
+    }
+
+    .sf-btn-secondary:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--secondary) 75%, var(--foreground) 8%);
+    }
+
+    .sf-btn-ghost {
+      background: transparent;
+      color: var(--foreground);
+      border: 1px solid transparent;
+    }
+
+    .sf-btn-ghost:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--foreground) 7%, transparent);
+    }
+
+    .sf-btn-danger-outline {
+      background: color-mix(in srgb, var(--error) 8%, transparent);
+      color: var(--error);
+      border: 1px solid color-mix(in srgb, var(--error) 32%, transparent);
+    }
+
+    .sf-btn-danger-outline:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--error) 15%, transparent);
+    }
+
+    .sf-btn-danger-solid {
+      background: var(--error);
+      color: var(--primary-foreground);
+      border: 1px solid var(--error);
+    }
+
+    .sf-btn-danger-solid:hover:not(:disabled) {
+      opacity: 0.9;
+    }
+
+    .sf-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      border-radius: 0.25rem;
+      padding: 0.1875rem 0.5rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      line-height: 1.25;
+      white-space: nowrap;
+    }
+
+    .sf-chip-neutral {
+      background: color-mix(in srgb, var(--foreground) 7%, transparent);
+      color: var(--muted-foreground);
+      border: 1px solid var(--border);
+    }
+
+    .sf-chip-accent {
+      background: color-mix(in srgb, var(--primary) 12%, transparent);
+      color: var(--primary);
+      border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
+    }
+
+    .sf-chip-success {
+      background: color-mix(in srgb, var(--success) 13%, transparent);
+      color: var(--success);
+      border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+    }
+
+    .sf-chip-warning {
+      background: color-mix(in srgb, var(--warning) 14%, transparent);
+      color: var(--warning);
+      border: 1px solid color-mix(in srgb, var(--warning) 32%, transparent);
+    }
+
+    .sf-chip-error {
+      background: color-mix(in srgb, var(--error) 12%, transparent);
+      color: var(--error);
+      border: 1px solid color-mix(in srgb, var(--error) 30%, transparent);
+    }
+
+    .sf-switch {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      width: 2.375rem;
+      height: 1.375rem;
+      border-radius: 0.25rem;
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--foreground) 14%, transparent);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 150ms ease, border-color 150ms ease;
+    }
+
+    .sf-switch[aria-checked="true"] {
+      background: var(--primary);
+      border-color: var(--primary);
+    }
+
+    .sf-switch:focus-visible {
+      outline: 2px solid var(--primary);
+      outline-offset: 2px;
+    }
+
+    .sf-switch-thumb {
+      display: block;
+      width: 0.9375rem;
+      height: 0.9375rem;
+      border-radius: 0.1875rem;
+      background: var(--primary-foreground);
+      transform: translateX(0.1875rem);
+      transition: transform 150ms ease;
+    }
+
+    .sf-switch[aria-checked="true"] .sf-switch-thumb {
+      transform: translateX(1.1875rem);
+    }
+
+    .sf-glossary-mark {
+      background: color-mix(in srgb, var(--primary) 12%, transparent);
+      border-bottom: 1px solid color-mix(in srgb, var(--primary) 55%, transparent);
+      border-radius: 0.125rem;
+      padding: 0 0.1875rem;
+    }
+
+    .sf-progress-track {
+      height: 0.375rem;
+      width: 100%;
+      overflow: hidden;
+      border-radius: 0.25rem;
+      background: color-mix(in srgb, var(--foreground) 10%, transparent);
+    }
+
+    .sf-progress-bar {
+      height: 100%;
+      border-radius: 0.25rem;
+      background: var(--primary);
+      transition: width 240ms ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased min-h-screen m-0 p-0 text-sm">
+
+  <!-- Ultra-Clean Persistent AppHeader -->
+  <header class="border-b border-[var(--border)] bg-[var(--background)] sticky top-0 z-20">
+    <div class="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 sm:px-6 py-3.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <!-- Home Brand Lockup (View 1) -->
+        <div id="headerBrandLockup" class="flex items-center gap-2.5 min-w-0">
+          <span class="inline-flex items-center justify-center w-7 h-7 rounded-[0.25rem] border border-[var(--border)] bg-[var(--card)] text-[var(--primary)] shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M7 15h4"/><path d="M15 15h2"/><path d="M7 11h2"/><path d="M13 11h4"/></svg>
+          </span>
+          <h1 class="text-base sm:text-lg font-semibold tracking-tight truncate">SubFlow</h1>
+          <span class="sf-chip sf-chip-accent">意大利语 → 中文</span>
+        </div>
+
+        <!-- Breadcrumb Navigation (View 2 & View 3) -->
+        <div id="headerBreadcrumb" class="hidden flex items-center gap-2 min-w-0">
+          <button id="headerBackBtn" type="button" class="sf-btn sf-btn-ghost sf-btn-sm -ml-2 shrink-0">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+            <span>任务列表</span>
+          </button>
+          <span class="text-[var(--muted-foreground)] text-xs shrink-0">/</span>
+          <span id="headerCrumbTitle" class="text-sm font-semibold truncate"></span>
+        </div>
+      </div>
+
+      <!-- Service Health Pill & Popover -->
+      <div class="relative shrink-0">
+        <button id="healthPillBtn" type="button" class="sf-chip cursor-pointer transition-opacity hover:opacity-85" aria-expanded="false" aria-controls="healthPopover">
+          <span id="healthDot" class="w-2 h-2 rounded-full"></span>
+          <span id="healthLabel">服务已连接</span>
+          <svg class="w-3.5 h-3.5 opacity-70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div id="healthPopover" class="hidden absolute right-0 mt-2 w-72 sf-card p-3.5 z-30">
+          <div class="flex items-center justify-between pb-2 mb-2.5 border-b border-[var(--card-border)]">
+            <span class="text-xs font-medium">本地运行环境状态</span>
+            <span id="healthOverallBadge" class="sf-chip sf-chip-success">双端就绪</span>
+          </div>
+          <div class="space-y-2 text-xs">
+            <div class="flex items-center justify-between">
+              <span class="text-[var(--muted-foreground)]">服务端数据库 (SQLite)</span>
+              <span class="font-medium text-[var(--success)]">已连接</span>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="text-[var(--muted-foreground)]">任务端 (Worker)</span>
+              <span id="healthWorkerText" class="font-medium text-[var(--success)]">已连接</span>
+            </div>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[var(--muted-foreground)] shrink-0">任务端地址</span>
+              <span class="font-mono text-[var(--foreground)] truncate">http://127.0.0.1:8001</span>
+            </div>
+          </div>
+          <p id="healthOfflineHint" class="hidden mt-3 pt-2.5 border-t border-[var(--card-border)] text-xs text-[var(--error)] leading-relaxed">
+            任务端离线时仍可查看历史任务与导出已生成字幕，但无法探测音轨或发起新任务。
+          </p>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area (Extra bottom padding clears floating scenario button on mobile) -->
+  <main class="mx-auto w-full max-w-5xl px-4 sm:px-6 pt-6 sm:pt-8 pb-24">
+
+    <!-- ==================== VIEW 1: Tasks Workspace (Home) ==================== -->
+    <section id="tasksView" class="space-y-6">
+      <!-- Bare Page Header Bar -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <h2 class="text-xl font-semibold tracking-tight">任务列表</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">查看进度、预览字幕分句并导出纯中文 .srt 字幕产物</p>
+        </div>
+        <button id="goToCreateBtn" type="button" class="sf-btn sf-btn-primary self-start sm:self-auto">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+          <span>新建字幕任务</span>
+        </button>
+      </div>
+
+      <!-- Active Task Spotlight (only rendered when an active task exists) -->
+      <div id="activeSpotlightWrap" class="hidden"></div>
+
+      <!-- Task List Card -->
+      <section class="sf-card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-3">
+          <div id="taskFilterPills" class="flex items-center gap-1.5 overflow-x-auto pb-0.5"></div>
+          <span id="taskCountSummary" class="text-xs text-[var(--muted-foreground)] font-mono tabular-nums"></span>
+        </div>
+        <div id="taskListContainer" class="divide-y divide-[var(--card-border)]"></div>
+      </section>
+    </section>
+
+    <!-- ==================== VIEW 2: Create Task Page (Focused) ==================== -->
+    <section id="createView" class="hidden mx-auto max-w-3xl space-y-6">
+      <!-- Bare Page Header -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="space-y-1">
+          <h2 class="text-xl font-semibold tracking-tight">新建字幕任务</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">直读本地影片路径，不上传视频文件</p>
+        </div>
+        <span id="createActiveMutexPill" class="hidden sf-chip sf-chip-warning self-start sm:self-auto">
+          当前有任务运行中（单任务互斥）
+        </span>
+      </div>
+
+      <!-- 409 Conflict Mutex Alert Banner -->
+      <div id="mutexAlertBanner" class="hidden rounded-[0.25rem] border border-[color-mix(in_srgb,var(--error)_40%,transparent)] bg-[color-mix(in_srgb,var(--error)_9%,transparent)] p-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-2.5">
+            <svg class="w-4 h-4 text-[var(--error)] shrink-0 mt-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+            <div class="text-xs space-y-1">
+              <p class="font-semibold text-[var(--error)]">无法启动新任务（409 Conflict）</p>
+              <p id="mutexAlertBody" class="text-[var(--foreground)] leading-relaxed"></p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="mutexBackToTasksBtn" type="button" class="sf-btn sf-btn-sm sf-btn-secondary">返回查看运行中任务</button>
+            <button id="dismissMutexBtn" type="button" class="sf-btn sf-btn-sm sf-btn-ghost text-[var(--muted-foreground)]">关闭</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 1: Select Local Movie -->
+      <section class="sf-card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-3">
+          <h3 class="text-sm font-semibold">选择本地影片</h3>
+          <div class="inline-flex p-0.5 rounded-[0.25rem] border border-[var(--border)] bg-[var(--content)]" role="tablist">
+            <button type="button" id="tabBrowseDir" role="tab" aria-selected="true" class="sf-btn sf-btn-sm">浏览电影目录</button>
+            <button type="button" id="tabManualPath" role="tab" aria-selected="false" class="sf-btn sf-btn-sm">输入文件路径</button>
+          </div>
+        </div>
+
+        <div class="p-5">
+          <!-- Tab 1: Browse Directory -->
+          <div id="panelBrowseDir" class="space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="flex items-center gap-2 text-xs text-[var(--muted-foreground)] min-w-0">
+                <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                <span class="font-mono truncate">/Volumes/Cinema/Italian</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <input id="mediaSearchInput" type="text" placeholder="筛选片名..." class="sf-input text-xs px-2.5 py-1.5 w-full sm:w-44" />
+                <button id="refreshMediaBtn" type="button" class="sf-btn sf-btn-secondary sf-btn-sm">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+                  <span>刷新</span>
+                </button>
+              </div>
+            </div>
+            <div id="mediaBrowserList" class="divide-y divide-[var(--border)] border border-[var(--border)] rounded-[0.25rem] bg-[var(--background)] overflow-hidden"></div>
+          </div>
+
+          <!-- Tab 2: Manual Path -->
+          <div id="panelManualPath" class="hidden space-y-3">
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input id="manualPathInput" type="text" placeholder="输入本地电影绝对路径，例如 D:\Movies\C.era.una.volta.il.West.1968.mkv" class="sf-input font-mono text-xs px-3 py-2 flex-1 min-w-0" />
+              <button id="probeManualPathBtn" type="button" class="sf-btn sf-btn-primary shrink-0">探测音轨</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <span class="text-[var(--muted-foreground)]">示例路径：</span>
+              <button type="button" id="fillValidPathBtn" class="sf-btn sf-btn-secondary sf-btn-sm">填入有效 MKV 路径</button>
+              <button type="button" id="fillInvalidPathBtn" class="sf-btn sf-btn-secondary sf-btn-sm">测试无效路径报错</button>
+            </div>
+            <div id="manualPathError" class="hidden rounded-[0.25rem] border border-[color-mix(in_srgb,var(--error)_35%,transparent)] bg-[color-mix(in_srgb,var(--error)_8%,transparent)] px-3 py-2 text-xs text-[var(--error)]"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 2: Audio Track Probe & Confirmation -->
+      <section class="sf-card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold">确认识别音轨（Audio Track）</h3>
+          <span id="trackPreselectNotice" class="hidden sf-chip"></span>
+        </div>
+
+        <div class="p-5">
+          <div id="trackProbeEmpty" class="text-xs text-[var(--muted-foreground)] flex items-center gap-2.5 py-2">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+            <span>请在上方选择电影或输入本地路径，系统将自动探测容器内的全部音轨。</span>
+          </div>
+
+          <div id="trackProbeLoading" class="hidden text-xs text-[var(--foreground)] flex items-center gap-2.5 py-2">
+            <svg class="w-4 h-4 animate-spin text-[var(--primary)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+            <span>正在调用 ffprobe 探测本地视频音轨...</span>
+          </div>
+
+          <div id="trackProbeResult" class="hidden space-y-3">
+            <p id="probedFileMeta" class="text-xs text-[var(--muted-foreground)] font-mono break-all"></p>
+            <div id="audioTrackList" class="space-y-2" role="radiogroup" aria-label="选择识别音轨"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Card 3: Processing Options & Movie Context -->
+      <section class="sf-card overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-[var(--card-border)]">
+          <h3 class="text-sm font-semibold">处理选项与影片上下文</h3>
+        </div>
+
+        <div class="p-5 space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="sf-surface p-3.5 flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="text-xs font-medium">启用人声分离</div>
+                <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">分离背景配乐与音效，纯对话文艺片可关闭提速</p>
+              </div>
+              <button id="switchVocalSep" type="button" role="switch" aria-checked="true" aria-label="启用人声分离" class="sf-switch mt-0.5">
+                <span class="sf-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="sf-surface p-3.5 flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="text-xs font-medium">完成后自动保存至电影同目录</div>
+                <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">自动写入 <span class="font-mono">&lt;电影原名&gt;.zh.srt</span>，同名则覆盖</p>
+              </div>
+              <button id="switchAutoSave" type="button" role="switch" aria-checked="true" aria-label="完成后自动保存至电影同目录" class="sf-switch mt-0.5">
+                <span class="sf-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Movie Context -->
+          <div class="pt-3 border-t border-[var(--card-border)]">
+            <button id="toggleContextDisclosureBtn" type="button" aria-expanded="false" class="w-full py-1.5 flex items-center justify-between gap-2 text-left cursor-pointer hover:opacity-85">
+              <div class="flex items-center gap-2 min-w-0">
+                <svg id="contextChevron" class="w-4 h-4 text-[var(--muted-foreground)] shrink-0 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 18 6-6-6-6"/></svg>
+                <span class="text-xs font-medium">影片上下文（可选）</span>
+                <span id="contextSummaryChip" class="sf-chip sf-chip-neutral">未填写</span>
+              </div>
+              <span class="text-xs text-[var(--muted-foreground)] hidden sm:inline">补充片名、简介与人名/地名译法词表</span>
+            </button>
+
+            <div id="contextDisclosureBody" class="hidden mt-3 sf-surface p-4 space-y-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-1.5">
+                  <label for="ctxTitleInput" class="block text-xs font-medium">影片片名</label>
+                  <input id="ctxTitleInput" type="text" placeholder="例如：同流者 / Il conformista" class="sf-input w-full text-xs px-3 py-2" />
+                </div>
+                <div class="space-y-1.5">
+                  <label class="block text-xs font-medium">字幕排版规范</label>
+                  <div class="text-xs text-[var(--muted-foreground)] py-2">纯中文输出，单行不超过 22 字，最多 2 行。</div>
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <label for="ctxSynopsisInput" class="block text-xs font-medium">剧情简介与口吻风格</label>
+                <textarea id="ctxSynopsisInput" rows="2" placeholder="简述时代背景、人物关系或对白语气（例如：1930年代末罗马知识分子阶层，整体克制冷峻）..." class="sf-input w-full text-xs px-3 py-2 resize-y"></textarea>
+              </div>
+
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-xs font-medium">专有名词词表（人名与地名译法）</label>
+                  <button id="addCreateGlossaryBtn" type="button" class="sf-btn sf-btn-secondary sf-btn-sm">添加词条</button>
+                </div>
+                <div id="createGlossaryRows" class="space-y-2"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Flush Bottom Submit Bar -->
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+        <div id="createSummaryText" class="text-xs text-[var(--muted-foreground)]">尚未选择影片与音轨</div>
+        <div class="flex items-center justify-end gap-2">
+          <button id="cancelCreateBtn" type="button" class="sf-btn sf-btn-secondary">取消</button>
+          <button id="submitTaskBtn" type="button" disabled class="sf-btn sf-btn-primary">开始生成字幕</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== VIEW 3: Task Detail & Bilingual Spotting ==================== -->
+    <section id="detailView" class="hidden space-y-6">
+      <!-- Bare Page Header (lighter visual hierarchy) -->
+      <div id="detailHeaderBar" class="flex flex-col lg:flex-row lg:items-start justify-between gap-4"></div>
+
+      <!-- Optional Status / Breakpoint / Live Progress Banner -->
+      <div id="detailStatusBanner" class="hidden"></div>
+
+      <!-- Single Main Spotting Card -->
+      <div class="sf-card overflow-hidden">
+        <div class="px-5 pt-3 border-b border-[var(--card-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-4 overflow-x-auto" role="tablist">
+            <button id="detailTabSegments" type="button" role="tab" aria-selected="true" class="pb-3 text-xs font-medium border-b-2 border-[var(--primary)] text-[var(--foreground)] cursor-pointer whitespace-nowrap">
+              字幕分句对照
+            </button>
+            <button id="detailTabMeta" type="button" role="tab" aria-selected="false" class="pb-3 text-xs font-medium border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer whitespace-nowrap">
+              影片上下文与任务信息
+            </button>
+          </div>
+          <span class="text-xs text-[var(--muted-foreground)] pb-2.5 hidden sm:inline">只读对照预览（导出为纯中文 .srt，每行不超过 22 字）</span>
+        </div>
+
+        <!-- Tab 1: Bilingual Spotting List -->
+        <div id="detailPanelSegments">
+          <div class="px-5 py-3 bg-[var(--content)] border-b border-[var(--card-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2 flex-1 min-w-0">
+              <input id="segmentSearchInput" type="text" placeholder="搜索意大利语原文或中文译文..." class="sf-input text-xs px-3 py-1.5 w-full sm:max-w-xs" />
+            </div>
+            <div id="segmentFilterPills" class="flex items-center gap-1.5 overflow-x-auto">
+              <button type="button" data-seg-filter="all" class="seg-filter-pill sf-btn sf-btn-sm sf-btn-primary">全部</button>
+              <button type="button" data-seg-filter="untranslated" class="seg-filter-pill sf-btn sf-btn-sm sf-btn-secondary">未翻译</button>
+              <button type="button" data-seg-filter="glossary" class="seg-filter-pill sf-btn sf-btn-sm sf-btn-secondary">词表命中</button>
+            </div>
+          </div>
+
+          <div id="segmentsTableWrap"></div>
+          <div id="segmentsFooterNote" class="px-5 py-3 border-t border-[var(--card-border)] bg-[var(--content)] text-xs text-[var(--muted-foreground)] flex flex-wrap items-center justify-between gap-2"></div>
+        </div>
+
+        <!-- Tab 2: Movie Context & Task Metadata -->
+        <div id="detailPanelMeta" class="hidden p-5 space-y-6"></div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Unobtrusive Bottom-Left Floating Prototype Scenario Switcher -->
+  <div class="fixed bottom-4 left-4 z-30">
+    <div id="scenarioMenuPopover" class="hidden mb-2 w-72 sf-card p-1.5 space-y-0.5">
+      <div class="px-2.5 py-1.5 text-xs font-medium text-[var(--muted-foreground)] border-b border-[var(--card-border)] mb-1">
+        切换原型验收场景
+      </div>
+      <button type="button" data-scenario="tasks" class="w-full text-left px-2.5 py-2 rounded-[0.25rem] text-xs hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] cursor-pointer flex items-center justify-between">
+        <span>工作台：全状态样本</span>
+        <span class="text-[var(--muted-foreground)] font-mono">tasks</span>
+      </button>
+      <button type="button" data-scenario="empty" class="w-full text-left px-2.5 py-2 rounded-[0.25rem] text-xs hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] cursor-pointer flex items-center justify-between">
+        <span>工作台：空列表状态</span>
+        <span class="text-[var(--muted-foreground)] font-mono">empty</span>
+      </button>
+      <button type="button" data-scenario="create" class="w-full text-left px-2.5 py-2 rounded-[0.25rem] text-xs hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] cursor-pointer flex items-center justify-between">
+        <span>新建页：选片与音轨探测</span>
+        <span class="text-[var(--muted-foreground)] font-mono">create</span>
+      </button>
+      <button type="button" data-scenario="mutex" class="w-full text-left px-2.5 py-2 rounded-[0.25rem] text-xs hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] cursor-pointer flex items-center justify-between">
+        <span>新建页：演示 409 单任务互斥</span>
+        <span class="text-[var(--muted-foreground)] font-mono">409</span>
+      </button>
+      <button type="button" data-scenario="detail-completed" class="w-full text-left px-2.5 py-2 rounded-[0.25rem] text-xs hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] cursor-pointer flex items-center justify-between">
+        <span>详情页：已完成（重译与覆盖导出）</span>
+        <span class="text-[var(--muted-foreground)] font-mono">done</span>
+      </button>
+      <button type="button" data-scenario="detail-failed" class="w-full text-left px-2.5 py-2 rounded-[0.25rem] text-xs hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] cursor-pointer flex items-center justify-between">
+        <span>详情页：翻译中断（断点续翻）</span>
+        <span class="text-[var(--muted-foreground)] font-mono">resume</span>
+      </button>
+      <div class="pt-1 mt-1 border-t border-[var(--card-border)]">
+        <button type="button" id="toggleWorkerHealthBtn" class="w-full text-left px-2.5 py-2 rounded-[0.25rem] text-xs hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] cursor-pointer flex items-center justify-between">
+          <span>模拟任务端离线状态</span>
+          <span id="scenarioWorkerStateLabel" class="sf-chip sf-chip-success">在线</span>
+        </button>
+      </div>
+    </div>
+
+    <button id="scenarioFabBtn" type="button" class="sf-btn sf-btn-secondary sf-btn-sm" aria-expanded="false" aria-controls="scenarioMenuPopover">
+      <svg class="w-3.5 h-3.5 text-[var(--primary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+      <span>原型场景</span>
+    </button>
+  </div>
+
+  <!-- Modal Backdrop & Reusable Dialog -->
+  <div id="modalBackdrop" class="hidden fixed inset-0 z-40 bg-[color-mix(in_srgb,var(--foreground)_22%,transparent)] backdrop-blur-[2px] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div id="modalDialog" class="sf-card w-full max-w-lg max-h-[90vh] overflow-y-auto p-5 space-y-4"></div>
+  </div>
+
+  <!-- Bottom-Right Toast Stack -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] sm:w-auto pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict'
+
+      /* ---------------- Seed Catalog & Fixtures ---------------- */
+      const MEDIA_CATALOG = [
+        {
+          id: 'm1',
+          fileName: 'La.Grande.Bellezza.2013.BluRay.1080p.mkv',
+          path: '/Volumes/Cinema/Italian/La.Grande.Bellezza.2013.BluRay.1080p.mkv',
+          size: '18.4 GB',
+          duration: '2h 21m',
+          suggestedTitle: '绝美之城 (La grande bellezza)',
+          tracks: [
+            { index: 0, codec: 'AC3', language: 'eng', title: 'English Dub', channels: '5.1', isDefault: false },
+            { index: 1, codec: 'DTS-HD MA', language: 'ita', title: '意大利语原声', channels: '5.1', isDefault: true },
+            { index: 2, codec: 'AAC', language: 'ita', title: '导演评论音轨', channels: '2.0', isDefault: false }
+          ]
+        },
+        {
+          id: 'm2',
+          fileName: 'Il.Conformista.1970.4K.Remux.mkv',
+          path: '/Volumes/Cinema/Italian/Il.Conformista.1970.4K.Remux.mkv',
+          size: '42.1 GB',
+          duration: '1h 53m',
+          suggestedTitle: '同流者 (Il conformista)',
+          tracks: [
+            { index: 0, codec: 'FLAC', language: 'ita', title: '意大利语原声修复轨', channels: '2.0', isDefault: true },
+            { index: 1, codec: 'AC3', language: 'fra', title: '法语配音', channels: '2.0', isDefault: false }
+          ]
+        },
+        {
+          id: 'm3',
+          fileName: 'L.Avventura.1960.Criterion.mkv',
+          path: '/Volumes/Cinema/Italian/L.Avventura.1960.Criterion.mkv',
+          size: '14.8 GB',
+          duration: '2h 23m',
+          suggestedTitle: '奇遇 (L’avventura)',
+          tracks: [
+            { index: 0, codec: 'LPCM', language: null, title: '未命名主音轨', channels: '1.0', isDefault: true },
+            { index: 1, codec: 'AC3', language: null, title: '未命名音轨 2', channels: '2.0', isDefault: false }
+          ]
+        },
+        {
+          id: 'm4',
+          fileName: 'Io.Sono.l.Amore.2009.1080p.mp4',
+          path: '/Volumes/Cinema/Italian/Io.Sono.l.Amore.2009.1080p.mp4',
+          size: '9.6 GB',
+          duration: '2h 00m',
+          suggestedTitle: '我是爱 (Io sono l’amore)',
+          tracks: [
+            { index: 0, codec: 'AAC', language: 'it', title: 'Italiano', channels: '5.1', isDefault: true }
+          ]
+        }
+      ]
+
+      const MANUAL_VALID_PROBE = {
+        fileName: 'C.era.una.volta.il.West.1968.mkv',
+        path: 'D:\\Movies\\C.era.una.volta.il.West.1968.mkv',
+        size: '26.3 GB',
+        duration: '2h 46m',
+        suggestedTitle: '西部往事 (C’era una volta il West)',
+        tracks: [
+          { index: 0, codec: 'DTS-HD MA', language: 'ita', title: '意大利语剧场原声', channels: '5.1', isDefault: true },
+          { index: 1, codec: 'AC3', language: 'eng', title: 'English Audio', channels: '5.1', isDefault: false }
+        ]
+      }
+
+      function getGlossaryTarget(glossary, source, fallback) {
+        if (!glossary) return fallback
+        const hit = glossary.find(g => g.source.trim().toLowerCase() === source.toLowerCase())
+        return hit && hit.target.trim() ? hit.target.trim() : fallback
+      }
+
+      function makeBellezzaSegments(glossary) {
+        const jepTarget = getGlossaryTarget(glossary, 'Jep', '杰普')
+        const romaTarget = getGlossaryTarget(glossary, 'Roma', '罗马')
+        const ramonaTarget = getGlossaryTarget(glossary, 'Ramona', '拉莫娜')
+        return [
+          { seq: 1, startMs: 72400, endMs: 75820, sourceText: 'Viaggiare è molto utile, fa lavorare l’immaginazione.', translatedText: '旅行很有意义\n它能唤醒人的想象力' },
+          { seq: 2, startMs: 76100, endMs: 79950, sourceText: 'Tutto il resto è delusione e fatica.', translatedText: '除此之外\n全都是幻灭与疲惫' },
+          { seq: 3, startMs: 112300, endMs: 116400, sourceText: 'Il nostro viaggio è totalmente immaginario. Ecco la sua forza.', translatedText: '我们的旅程完全出于想象\n这正是它的力量所在' },
+          { seq: 4, startMs: 184200, endMs: 187900, sourceText: 'Jep Gambardella, sessantacinque anni appena compiuti.', translatedText: `${jepTarget}·甘巴德拉\n刚刚年满六十五岁` },
+          { seq: 5, startMs: 188450, endMs: 192600, sourceText: 'A Roma tutti conoscono il suo nome, ma nessuno sa cosa scriva davvero.', translatedText: `在${romaTarget}无人不知他的名字\n却没人知道他真正写过什么` },
+          { seq: 6, startMs: 245100, endMs: 249300, sourceText: 'Mi chiedono sempre perché non ho mai scritto un altro libro.', translatedText: '他们总问我为什么\n再也没写过第二本书' },
+          { seq: 7, startMs: 249800, endMs: 253400, sourceText: 'Cercavo la grande bellezza. Non l’ho trovata.', translatedText: '我一直在寻找那绝美之物\n却始终没有找到' },
+          { seq: 8, startMs: 312000, endMs: 315800, sourceText: 'Ramona, non guardarmi con quella malinconia.', translatedText: `${ramonaTarget}，别用那种\n忧郁的眼神看着我` },
+          { seq: 9, startMs: 316200, endMs: 320100, sourceText: 'Siamo tutti sull’orlo della disperazione, ma sappiamo ridere bene.', translatedText: '我们都站在绝望的边缘\n却依然懂得如何体面地大笑' },
+          { seq: 10, startMs: 401500, endMs: 405700, sourceText: 'È tutto qui? Sì, alla fine è sempre soltanto un trucco.', translatedText: '一切就只有这些吗\n是的，到头来不过是一场戏法' }
+        ]
+      }
+
+      function makeParadisoSegments(translatedCount) {
+        const all = [
+          { seq: 1, startMs: 48200, endMs: 51900, sourceText: 'Toto, è morto Alfredo.', translatedText: '多多，阿尔弗雷多去世了' },
+          { seq: 2, startMs: 52400, endMs: 56200, sourceText: 'Tua madre ha chiamato da Giancaldo un’ora fa.', translatedText: '你母亲一小时前从\n姜卡尔多打来电话' },
+          { seq: 3, startMs: 95400, endMs: 99800, sourceText: 'Non torno in Sicilia da trent’anni, Maria.', translatedText: '玛丽亚，我已经三十年\n没有回过西西里了' },
+          { seq: 4, startMs: 142100, endMs: 146300, sourceText: 'La piazza del Cinema Paradiso è rimasta uguale.', translatedText: '天堂电影院门前的广场\n还是老样子' },
+          { seq: 5, startMs: 198600, endMs: 202900, sourceText: 'Alfredo diceva sempre: non voltarti indietro.', translatedText: '阿尔弗雷多过去总说\n走出去就别再回头' },
+          { seq: 6, startMs: 251300, endMs: 255100, sourceText: 'Qualunque cosa farai, amala, come amavi la cabina del proiezionista.', translatedText: '无论将来做什么都要热爱它\n就像当年热爱那间放映室' },
+          { seq: 7, startMs: 304000, endMs: 308200, sourceText: 'Elena aveva promesso di aspettarmi alla stazione.', translatedText: '埃琳娜曾经答应过我\n会在车站等我' },
+          { seq: 8, startMs: 355100, endMs: 359400, sourceText: 'Questa bobina te l’ha lasciata Alfredo prima di andarsene.', translatedText: '这卷胶片是阿尔弗雷多\n临走前留给你的' },
+          { seq: 9, startMs: 410200, endMs: 414800, sourceText: 'Sono tutti i baci che il parroco aveva tagliato.', translatedText: '这里面全是当年神父\n亲手剪掉的接吻镜头' },
+          { seq: 10, startMs: 460500, endMs: 465000, sourceText: 'La vita non è come l’hai vista al cinema, Toto. La vita è più difficile.', translatedText: '生活不像你在电影里看到的那样\n多多，现实要艰难得多' }
+        ]
+        return all.map((seg, idx) => ({
+          ...seg,
+          translatedText: idx < translatedCount ? seg.translatedText : null
+        }))
+      }
+
+      function buildInitialTasks() {
+        const bellezzaGlossary = [
+          { source: 'Jep', target: '杰普' },
+          { source: 'Roma', target: '罗马' },
+          { source: 'Ramona', target: '拉莫娜' }
+        ]
+        const paradisoGlossary = [
+          { source: 'Alfredo', target: '阿尔弗雷多' },
+          { source: 'Toto', target: '多多' },
+          { source: 'Giancaldo', target: '姜卡尔多' }
+        ]
+
+        return [
+          {
+            id: 'task-8421',
+            title: '八部半 (8½)',
+            fileName: '8.1-2.1963.Criterion.mkv',
+            sourcePath: '/Volumes/Cinema/Italian/8.1-2.1963.Criterion.mkv',
+            outputPath: null,
+            status: 'translating',
+            progress: 68,
+            stageMessage: '正在分批翻译第 5 / 7 批字幕分句（已完成 192 / 280 句）',
+            audioTrackIndex: 0,
+            audioTrackMeta: { index: 0, codec: 'LPCM', language: 'ita', title: '意大利语原声', channels: '1.0', isDefault: true },
+            enableVocalSeparation: true,
+            autoSaveSubtitle: true,
+            reusedTranscript: false,
+            subtitleNeedsOverwriteSave: false,
+            totalSegmentsCount: 280,
+            translatedSegmentsCount: 192,
+            hasTranscript: true,
+            movieContext: {
+              title: '八部半 (8½)',
+              synopsis: '费里尼自传色彩杰作，导演圭多在温泉疗养院的现实、回忆与幻想间穿梭。',
+              glossary: [{ source: 'Guido', target: '圭多' }]
+            },
+            segments: makeParadisoSegments(7),
+            errorMessage: null,
+            createdAt: '2026-12-11 16:28',
+            updatedAt: '2026-12-11 16:54'
+          },
+          {
+            id: 'task-8390',
+            title: '绝美之城 (La grande bellezza)',
+            fileName: 'La.Grande.Bellezza.2013.BluRay.1080p.mkv',
+            sourcePath: '/Volumes/Cinema/Italian/La.Grande.Bellezza.2013.BluRay.1080p.mkv',
+            outputPath: '/Volumes/Cinema/Italian/La.Grande.Bellezza.2013.BluRay.1080p.zh.srt',
+            status: 'completed',
+            progress: 100,
+            stageMessage: '已完成中文翻译并导出字幕产物',
+            audioTrackIndex: 1,
+            audioTrackMeta: { index: 1, codec: 'DTS-HD MA', language: 'ita', title: '意大利语原声', channels: '5.1', isDefault: true },
+            enableVocalSeparation: true,
+            autoSaveSubtitle: true,
+            reusedTranscript: false,
+            subtitleNeedsOverwriteSave: false,
+            totalSegmentsCount: 286,
+            translatedSegmentsCount: 286,
+            hasTranscript: true,
+            movieContext: {
+              title: '绝美之城 (La grande bellezza)',
+              synopsis: '罗马社交名流作家杰普在六十五岁生日后重新审视浮华都市与逝去的青春，口吻优雅带有淡淡反讽。',
+              glossary: bellezzaGlossary
+            },
+            segments: makeBellezzaSegments(bellezzaGlossary),
+            errorMessage: null,
+            createdAt: '2026-12-11 14:10',
+            updatedAt: '2026-12-11 14:38'
+          },
+          {
+            id: 'task-8344',
+            title: '天堂电影院 (Nuovo Cinema Paradiso)',
+            fileName: 'Nuovo.Cinema.Paradiso.1988.Directors.Cut.mkv',
+            sourcePath: '/Volumes/Cinema/Italian/Nuovo.Cinema.Paradiso.1988.Directors.Cut.mkv',
+            outputPath: null,
+            status: 'failed',
+            progress: 74,
+            stageMessage: '翻译阶段中断（第 4 批重试 3 次后超时）',
+            audioTrackIndex: 0,
+            audioTrackMeta: { index: 0, codec: 'DTS-HD MA', language: 'ita', title: '意大利语导演剪辑原声', channels: '5.1', isDefault: true },
+            enableVocalSeparation: true,
+            autoSaveSubtitle: true,
+            reusedTranscript: false,
+            subtitleNeedsOverwriteSave: false,
+            totalSegmentsCount: 318,
+            translatedSegmentsCount: 190,
+            hasTranscript: true,
+            movieContext: {
+              title: '天堂电影院 (Nuovo Cinema Paradiso)',
+              synopsis: '西西里小镇放映员阿尔弗雷多与少年多多跨越一生的忘年交，口语亲切温暖。',
+              glossary: paradisoGlossary
+            },
+            segments: makeParadisoSegments(6),
+            errorMessage: '第 4 批翻译请求超时（已自动重试 3 次），前 190 条字幕分句译文已安全落库，可从断点继续翻译',
+            createdAt: '2026-12-11 11:05',
+            updatedAt: '2026-12-11 11:29'
+          },
+          {
+            id: 'task-8312',
+            title: '豹 (Il Gattopardo)',
+            fileName: 'Il.Gattopardo.1963.1080p.mkv',
+            sourcePath: '/Volumes/Cinema/Italian/Il.Gattopardo.1963.1080p.mkv',
+            outputPath: null,
+            status: 'failed',
+            progress: 12,
+            stageMessage: '音轨提取失败',
+            audioTrackIndex: 1,
+            audioTrackMeta: { index: 1, codec: 'AC3', language: 'ita', title: '意大利语原声', channels: '2.0', isDefault: true },
+            enableVocalSeparation: true,
+            autoSaveSubtitle: false,
+            reusedTranscript: false,
+            subtitleNeedsOverwriteSave: false,
+            totalSegmentsCount: 0,
+            translatedSegmentsCount: 0,
+            hasTranscript: false,
+            movieContext: null,
+            segments: [],
+            errorMessage: '音轨提取失败：ffmpeg 退出码 1，目标容器音轨流 #1 数据包损坏；临时工作目录已保留以供排查',
+            createdAt: '2026-12-10 21:40',
+            updatedAt: '2026-12-10 21:42'
+          },
+          {
+            id: 'task-8290',
+            title: '甜蜜的生活 (La dolce vita)',
+            fileName: 'La.Dolce.Vita.1960.Criterion.mkv',
+            sourcePath: '/Volumes/Cinema/Italian/La.Dolce.Vita.1960.Criterion.mkv',
+            outputPath: null,
+            status: 'cancelled',
+            progress: 38,
+            stageMessage: '用户手动取消任务',
+            audioTrackIndex: 0,
+            audioTrackMeta: { index: 0, codec: 'LPCM', language: 'ita', title: '意大利语原声', channels: '1.0', isDefault: true },
+            enableVocalSeparation: false,
+            autoSaveSubtitle: true,
+            reusedTranscript: false,
+            subtitleNeedsOverwriteSave: false,
+            totalSegmentsCount: 0,
+            translatedSegmentsCount: 0,
+            hasTranscript: false,
+            movieContext: null,
+            segments: [],
+            errorMessage: null,
+            createdAt: '2026-12-10 19:15',
+            updatedAt: '2026-12-10 19:21'
+          }
+        ]
+      }
+
+      /* ---------------- State ---------------- */
+      const state = {
+        view: 'tasks', // 'tasks' | 'create' | 'detail'
+        selectedTaskId: null,
+        detailTab: 'segments',
+        workerConnected: true,
+        healthPopoverOpen: false,
+        scenarioMenuOpen: false,
+        tasks: buildInitialTasks(),
+        taskFilter: 'all',
+        mutexConflictMessage: null,
+
+        // Create View state
+        sourceTab: 'browse',
+        mediaQuery: '',
+        manualPath: '',
+        manualPathError: '',
+        probing: false,
+        probedMedia: null,
+        selectedTrackIndex: null,
+        enableVocalSeparation: true,
+        autoSaveSubtitle: true,
+        contextExpanded: false,
+        createContext: {
+          title: '',
+          synopsis: '',
+          glossary: []
+        },
+
+        // Detail search/filter
+        segmentSearch: '',
+        segmentFilter: 'all',
+
+        // Modal
+        modal: null,
+        retranslateDraft: null
+      }
+
+      /* ---------------- Helpers ---------------- */
+      const ACTIVE_STATUSES = ['pending', 'extracting', 'transcribing', 'translating']
+
+      function isActiveStatus(status) {
+        return ACTIVE_STATUSES.includes(status)
+      }
+
+      function getActiveTask() {
+        return state.tasks.find(t => isActiveStatus(t.status)) || null
+      }
+
+      function getTaskById(id) {
+        return state.tasks.find(t => t.id === id) || null
+      }
+
+      function escapeHtml(str) {
+        return String(str ?? '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;')
+      }
+
+      function formatSrtTimestamp(ms) {
+        const clamped = Math.max(0, Math.floor(ms))
+        const hours = Math.floor(clamped / 3600000)
+        const mins = Math.floor((clamped % 3600000) / 60000)
+        const secs = Math.floor((clamped % 60000) / 1000)
+        const millis = clamped % 1000
+        return (
+          String(hours).padStart(2, '0') + ':' +
+          String(mins).padStart(2, '0') + ':' +
+          String(secs).padStart(2, '0') + ',' +
+          String(millis).padStart(3, '0')
+        )
+      }
+
+      function deriveSrtOutputPath(sourcePath) {
+        const lastDot = sourcePath.lastIndexOf('.')
+        if (lastDot === -1) return sourcePath + '.zh.srt'
+        return sourcePath.slice(0, lastDot) + '.zh.srt'
+      }
+
+      function deriveSrtFileName(fileName) {
+        const lastDot = fileName.lastIndexOf('.')
+        if (lastDot === -1) return fileName + '.zh.srt'
+        return fileName.slice(0, lastDot) + '.zh.srt'
+      }
+
+      function buildPureChineseSrt(task) {
+        const translated = (task.segments || []).filter(s => s.translatedText && s.translatedText.trim())
+        if (!translated.length) return ''
+        return translated
+          .map((seg, idx) => `${idx + 1}\n${formatSrtTimestamp(seg.startMs)} --> ${formatSrtTimestamp(seg.endMs)}\n${seg.translatedText.trim()}\n`)
+          .join('\n')
+      }
+
+      function statusMeta(status) {
+        switch (status) {
+          case 'pending': return { label: '等待中', chipClass: 'sf-chip-neutral' }
+          case 'extracting': return { label: '提取音轨', chipClass: 'sf-chip-accent' }
+          case 'transcribing': return { label: '语音识别', chipClass: 'sf-chip-accent' }
+          case 'translating': return { label: '中文翻译', chipClass: 'sf-chip-accent' }
+          case 'completed': return { label: '已完成', chipClass: 'sf-chip-success' }
+          case 'failed': return { label: '失败', chipClass: 'sf-chip-error' }
+          case 'cancelled': return { label: '已取消', chipClass: 'sf-chip-warning' }
+          default: return { label: status, chipClass: 'sf-chip-neutral' }
+        }
+      }
+
+      function showToast(message, variant = 'neutral', action = null) {
+        const container = document.getElementById('toastContainer')
+        const toast = document.createElement('div')
+        const borderToken = variant === 'success' ? '--success' : variant === 'error' ? '--error' : variant === 'warning' ? '--warning' : '--border'
+        toast.className = 'pointer-events-auto sf-card px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs'
+        toast.style.borderColor = `color-mix(in srgb, var(${borderToken}) 55%, var(--card-border))`
+
+        const msgEl = document.createElement('span')
+        msgEl.className = 'leading-relaxed'
+        msgEl.textContent = message
+        toast.appendChild(msgEl)
+
+        if (action) {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'sf-btn sf-btn-sm sf-btn-secondary shrink-0'
+          btn.textContent = action.label
+          btn.addEventListener('click', () => {
+            action.onClick()
+            toast.remove()
+          })
+          toast.appendChild(btn)
+        }
+
+        container.appendChild(toast)
+        setTimeout(() => {
+          toast.remove()
+        }, 4200)
+      }
+
+      /* ---------------- Render: Header & Floating Scenario State ---------------- */
+      function renderHeader() {
+        const brandLockup = document.getElementById('headerBrandLockup')
+        const breadcrumb = document.getElementById('headerBreadcrumb')
+        const crumbTitle = document.getElementById('headerCrumbTitle')
+
+        if (state.view === 'tasks') {
+          brandLockup.classList.remove('hidden')
+          breadcrumb.classList.add('hidden')
+        } else {
+          brandLockup.classList.add('hidden')
+          breadcrumb.classList.remove('hidden')
+          if (state.view === 'create') {
+            crumbTitle.textContent = '新建字幕任务'
+          } else {
+            const t = getTaskById(state.selectedTaskId)
+            crumbTitle.textContent = t ? t.title : '任务详情'
+          }
+        }
+
+        const dot = document.getElementById('healthDot')
+        const label = document.getElementById('healthLabel')
+        const pill = document.getElementById('healthPillBtn')
+        const overall = document.getElementById('healthOverallBadge')
+        const workerText = document.getElementById('healthWorkerText')
+        const offlineHint = document.getElementById('healthOfflineHint')
+        const scenarioBadge = document.getElementById('scenarioWorkerStateLabel')
+
+        if (state.workerConnected) {
+          pill.className = 'sf-chip sf-chip-success cursor-pointer transition-opacity hover:opacity-85'
+          dot.style.background = 'var(--success)'
+          label.textContent = '服务已连接'
+          overall.className = 'sf-chip sf-chip-success'
+          overall.textContent = '双端就绪'
+          workerText.className = 'font-medium text-[var(--success)]'
+          workerText.textContent = '已连接'
+          offlineHint.classList.add('hidden')
+          scenarioBadge.className = 'sf-chip sf-chip-success'
+          scenarioBadge.textContent = '在线'
+        } else {
+          pill.className = 'sf-chip sf-chip-error cursor-pointer transition-opacity hover:opacity-85'
+          dot.style.background = 'var(--error)'
+          label.textContent = '任务端未连接'
+          overall.className = 'sf-chip sf-chip-error'
+          overall.textContent = '部分离线'
+          workerText.className = 'font-medium text-[var(--error)]'
+          workerText.textContent = '未连接'
+          offlineHint.classList.remove('hidden')
+          scenarioBadge.className = 'sf-chip sf-chip-error'
+          scenarioBadge.textContent = '离线'
+        }
+      }
+
+      /* ---------------- Render: View 1 — Tasks Workspace ---------------- */
+      function renderSpotlight() {
+        const wrap = document.getElementById('activeSpotlightWrap')
+        const active = getActiveTask()
+
+        if (!active) {
+          wrap.classList.add('hidden')
+          wrap.innerHTML = ''
+          return
+        }
+
+        wrap.classList.remove('hidden')
+        const meta = statusMeta(active.status)
+        const stages = [
+          { key: 'extracting', label: '提取音轨' },
+          { key: 'transcribing', label: '语音识别' },
+          { key: 'translating', label: '中文翻译' }
+        ]
+        const stageOrder = { pending: 0, extracting: 1, transcribing: 2, translating: 3 }
+        const currentStep = stageOrder[active.status] || 1
+
+        const stagesHtml = stages.map((st, idx) => {
+          const stepNum = idx + 1
+          const reused = active.reusedTranscript && stepNum < 3
+          const done = stepNum < currentStep || reused
+          const current = stepNum === currentStep && !reused
+          const badgeClass = done
+            ? 'border-[color-mix(in_srgb,var(--success)_40%,transparent)] bg-[color-mix(in_srgb,var(--success)_10%,transparent)] text-[var(--success)]'
+            : current
+              ? 'border-[color-mix(in_srgb,var(--primary)_50%,transparent)] bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] text-[var(--primary)]'
+              : 'border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]'
+
+          return `
+            <div class="flex items-center gap-2 px-3 py-2 rounded-[0.25rem] border ${badgeClass} text-xs min-w-0">
+              <span class="font-mono tabular-nums font-semibold shrink-0">${done ? '✓' : '0' + stepNum}</span>
+              <span class="font-medium truncate">${st.label}</span>
+              ${reused ? '<span class="text-xs opacity-85 hidden sm:inline">(复用转录)</span>' : ''}
+            </div>
+          `
+        }).join('')
+
+        const trackLabel = active.audioTrackMeta
+          ? `音轨 #${active.audioTrackMeta.index} (${active.audioTrackMeta.language || '未标注'})`
+          : '默认音轨'
+
+        wrap.innerHTML = `
+          <div id="activeSpotlightCard" class="sf-card p-5 space-y-4 border-l-2 border-l-[var(--primary)]">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="space-y-1 min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="sf-chip ${meta.chipClass}">${meta.label}</span>
+                  <h3 class="text-base font-semibold truncate">${escapeHtml(active.title)}</h3>
+                </div>
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
+                  <span class="font-mono truncate">${escapeHtml(active.fileName)}</span>
+                  <span class="font-mono">${escapeHtml(trackLabel)}</span>
+                  <span>人声分离：${active.enableVocalSeparation ? '开启' : '关闭'}</span>
+                </div>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                ${active.hasTranscript ? `<button type="button" data-action="open-detail" data-id="${active.id}" class="sf-btn sf-btn-secondary sf-btn-sm">实时预览</button>` : ''}
+                <button type="button" data-action="request-cancel" data-id="${active.id}" class="sf-btn sf-btn-danger-outline sf-btn-sm">取消任务</button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">${stagesHtml}</div>
+
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="text-[var(--foreground)]">${escapeHtml(active.stageMessage || '处理中...')}</span>
+                <span class="font-mono tabular-nums font-semibold">${active.progress}%</span>
+              </div>
+              <div class="sf-progress-track">
+                <div class="sf-progress-bar" style="width: ${active.progress}%"></div>
+              </div>
+            </div>
+
+            <div class="pt-2.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span class="text-[var(--muted-foreground)]">阶段演示控制：</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-action="sim-advance" data-id="${active.id}" class="sf-btn sf-btn-secondary sf-btn-sm">推进至下一阶段</button>
+                <button type="button" data-action="sim-fail-translate" data-id="${active.id}" class="sf-btn sf-btn-secondary sf-btn-sm">模拟翻译中断</button>
+              </div>
+            </div>
+          </div>
+        `
+      }
+
+      function renderTaskList() {
+        const counts = {
+          all: state.tasks.length,
+          running: state.tasks.filter(t => isActiveStatus(t.status)).length,
+          completed: state.tasks.filter(t => t.status === 'completed').length,
+          failed: state.tasks.filter(t => t.status === 'failed').length,
+          cancelled: state.tasks.filter(t => t.status === 'cancelled').length
+        }
+
+        const filterDefs = [
+          { key: 'all', label: '全部' },
+          { key: 'running', label: '运行中' },
+          { key: 'completed', label: '已完成' },
+          { key: 'failed', label: '失败' },
+          { key: 'cancelled', label: '已取消' }
+        ]
+
+        document.getElementById('taskFilterPills').innerHTML = filterDefs.map(def => {
+          const active = def.key === state.taskFilter
+          const cls = active ? 'sf-btn sf-btn-sm sf-btn-primary' : 'sf-btn sf-btn-sm sf-btn-secondary'
+          return `<button type="button" data-filter="${def.key}" class="filter-pill ${cls}">${def.label} <span class="font-mono tabular-nums opacity-80">${counts[def.key]}</span></button>`
+        }).join('')
+
+        const filtered = state.tasks.filter(t => {
+          if (state.taskFilter === 'all') return true
+          if (state.taskFilter === 'running') return isActiveStatus(t.status)
+          return t.status === state.taskFilter
+        })
+
+        document.getElementById('taskCountSummary').textContent = `显示 ${filtered.length} 条`
+
+        const container = document.getElementById('taskListContainer')
+        if (!filtered.length) {
+          if (state.tasks.length === 0) {
+            container.innerHTML = `
+              <div class="px-6 py-14 text-center space-y-4">
+                <div class="space-y-1.5">
+                  <p class="text-sm font-medium text-[var(--foreground)]">暂无字幕任务</p>
+                  <p class="text-xs text-[var(--muted-foreground)] max-w-sm mx-auto leading-relaxed">选择一部本地意大利语电影并确认音轨，即可生成纯中文字幕。</p>
+                </div>
+                <button type="button" data-action="go-create" class="sf-btn sf-btn-primary">新建字幕任务</button>
+              </div>
+            `
+          } else {
+            container.innerHTML = `
+              <div class="px-6 py-12 text-center space-y-3">
+                <p class="text-xs text-[var(--muted-foreground)]">当前筛选条件下没有匹配的任务记录。</p>
+                <button type="button" data-action="reset-task-filter" class="sf-btn sf-btn-secondary sf-btn-sm">查看全部任务</button>
+              </div>
+            `
+          }
+          return
+        }
+
+        container.innerHTML = filtered.map(task => {
+          const meta = statusMeta(task.status)
+          const active = isActiveStatus(task.status)
+          const trackText = task.audioTrackMeta
+            ? `音轨 #${task.audioTrackMeta.index} (${task.audioTrackMeta.language || '未标注'})`
+            : '音轨未记录'
+          const segmentText = task.totalSegmentsCount
+            ? `${task.translatedSegmentsCount}/${task.totalSegmentsCount} 句`
+            : '未生成分句'
+
+          let actionsHtml = ''
+          if (active) {
+            actionsHtml = `
+              ${task.hasTranscript ? `<button type="button" data-action="open-detail" data-id="${task.id}" class="sf-btn sf-btn-secondary sf-btn-sm">实时预览</button>` : ''}
+              <button type="button" data-action="request-cancel" data-id="${task.id}" class="sf-btn sf-btn-danger-outline sf-btn-sm">取消任务</button>
+            `
+          } else if (task.status === 'completed') {
+            actionsHtml = `
+              <button type="button" data-action="open-detail" data-id="${task.id}" class="sf-btn sf-btn-primary sf-btn-sm">查看字幕</button>
+              <button type="button" data-action="download-srt" data-id="${task.id}" class="sf-btn sf-btn-secondary sf-btn-sm">导出 .srt</button>
+              <button type="button" data-action="request-delete" data-id="${task.id}" class="sf-btn sf-btn-ghost sf-btn-sm text-[var(--muted-foreground)]">删除</button>
+            `
+          } else if (task.status === 'failed') {
+            actionsHtml = `
+              ${task.hasTranscript ? `<button type="button" data-action="resume-task" data-id="${task.id}" class="sf-btn sf-btn-primary sf-btn-sm">继续翻译</button>` : ''}
+              ${task.hasTranscript ? `<button type="button" data-action="open-detail" data-id="${task.id}" class="sf-btn sf-btn-secondary sf-btn-sm">查看对照</button>` : ''}
+              <button type="button" data-action="request-delete" data-id="${task.id}" class="sf-btn sf-btn-ghost sf-btn-sm text-[var(--muted-foreground)]">删除</button>
+            `
+          } else {
+            actionsHtml = `
+              ${task.hasTranscript ? `<button type="button" data-action="open-detail" data-id="${task.id}" class="sf-btn sf-btn-secondary sf-btn-sm">查看对照</button>` : ''}
+              <button type="button" data-action="request-delete" data-id="${task.id}" class="sf-btn sf-btn-ghost sf-btn-sm text-[var(--muted-foreground)]">删除</button>
+            `
+          }
+
+          return `
+            <div class="px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-3.5 hover:bg-[color-mix(in_srgb,var(--foreground)_2%,transparent)] transition-colors">
+              <div class="space-y-1.5 min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2.5">
+                  <span class="sf-chip ${meta.chipClass}">${meta.label}</span>
+                  ${task.hasTranscript
+                    ? `<button type="button" data-action="open-detail" data-id="${task.id}" class="text-sm font-semibold hover:text-[var(--primary)] text-left cursor-pointer truncate">${escapeHtml(task.title)}</button>`
+                    : `<span class="text-sm font-semibold truncate">${escapeHtml(task.title)}</span>`}
+                  ${task.outputPath && !task.subtitleNeedsOverwriteSave ? '<span class="text-xs text-[var(--success)]">已保存 .zh.srt</span>' : ''}
+                  ${task.subtitleNeedsOverwriteSave ? '<span class="text-xs text-[var(--warning)]">重译待覆盖保存</span>' : ''}
+                </div>
+
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
+                  <span class="font-mono truncate max-w-full">${escapeHtml(task.fileName)}</span>
+                  <span class="font-mono">${escapeHtml(trackText)}</span>
+                  <span class="font-mono tabular-nums">${segmentText}</span>
+                  <span class="font-mono tabular-nums">${escapeHtml(task.updatedAt)}</span>
+                </div>
+
+                ${task.errorMessage ? `
+                  <div class="rounded-[0.25rem] border border-[color-mix(in_srgb,var(--error)_30%,transparent)] bg-[color-mix(in_srgb,var(--error)_7%,transparent)] px-2.5 py-1.5 text-xs text-[var(--error)] leading-relaxed">
+                    ${escapeHtml(task.errorMessage)}
+                  </div>
+                ` : ''}
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                ${actionsHtml}
+              </div>
+            </div>
+          `
+        }).join('')
+      }
+
+      /* ---------------- Render: View 2 — Create Task Page ---------------- */
+      function renderCreateView() {
+        const active = getActiveTask()
+        const mutexPill = document.getElementById('createActiveMutexPill')
+        const mutexBanner = document.getElementById('mutexAlertBanner')
+        const mutexBody = document.getElementById('mutexAlertBody')
+
+        if (active) {
+          mutexPill.classList.remove('hidden')
+        } else {
+          mutexPill.classList.add('hidden')
+          state.mutexConflictMessage = null
+        }
+
+        if (state.mutexConflictMessage && active) {
+          mutexBanner.classList.remove('hidden')
+          mutexBody.textContent = state.mutexConflictMessage
+        } else {
+          mutexBanner.classList.add('hidden')
+        }
+
+        // Source Tabs
+        const tabBrowse = document.getElementById('tabBrowseDir')
+        const tabManual = document.getElementById('tabManualPath')
+        const panelBrowse = document.getElementById('panelBrowseDir')
+        const panelManual = document.getElementById('panelManualPath')
+
+        if (state.sourceTab === 'browse') {
+          tabBrowse.className = 'sf-btn sf-btn-sm sf-btn-primary'
+          tabBrowse.setAttribute('aria-selected', 'true')
+          tabManual.className = 'sf-btn sf-btn-sm sf-btn-ghost'
+          tabManual.setAttribute('aria-selected', 'false')
+          panelBrowse.classList.remove('hidden')
+          panelManual.classList.add('hidden')
+        } else {
+          tabManual.className = 'sf-btn sf-btn-sm sf-btn-primary'
+          tabManual.setAttribute('aria-selected', 'true')
+          tabBrowse.className = 'sf-btn sf-btn-sm sf-btn-ghost'
+          tabBrowse.setAttribute('aria-selected', 'false')
+          panelManual.classList.remove('hidden')
+          panelBrowse.classList.add('hidden')
+        }
+
+        // Media Catalog
+        const listEl = document.getElementById('mediaBrowserList')
+        const q = state.mediaQuery.trim().toLowerCase()
+        const filteredMedia = MEDIA_CATALOG.filter(m => m.fileName.toLowerCase().includes(q) || m.suggestedTitle.toLowerCase().includes(q))
+
+        if (!filteredMedia.length) {
+          listEl.innerHTML = '<div class="p-4 text-xs text-[var(--muted-foreground)] text-center">未找到匹配的本地影片文件</div>'
+        } else {
+          listEl.innerHTML = filteredMedia.map(item => {
+            const selected = state.probedMedia && state.probedMedia.path === item.path
+            const itaCount = item.tracks.filter(t => t.language === 'ita' || t.language === 'it').length
+            const rowBg = selected ? 'bg-[color-mix(in_srgb,var(--primary)_9%,transparent)]' : 'hover:bg-[color-mix(in_srgb,var(--foreground)_3%,transparent)]'
+            return `
+              <button type="button" data-action="select-media" data-media-id="${item.id}" class="w-full text-left px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-colors ${rowBg}">
+                <div class="min-w-0 space-y-0.5">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="font-mono text-xs font-medium truncate ${selected ? 'text-[var(--primary)]' : ''}">${escapeHtml(item.fileName)}</span>
+                    ${selected ? '<span class="sf-chip sf-chip-accent">已选中</span>' : ''}
+                  </div>
+                  <div class="text-xs text-[var(--muted-foreground)]">${escapeHtml(item.suggestedTitle)}</div>
+                </div>
+                <div class="flex items-center gap-3 shrink-0 text-xs text-[var(--muted-foreground)]">
+                  <span class="font-mono tabular-nums">${item.size}</span>
+                  <span class="font-mono tabular-nums">${item.duration}</span>
+                  <span class="sf-chip sf-chip-neutral">${item.tracks.length} 条音轨${itaCount ? ' / 含意语' : ''}</span>
+                </div>
+              </button>
+            `
+          }).join('')
+        }
+
+        // Manual Path Error
+        const manualErr = document.getElementById('manualPathError')
+        if (state.manualPathError) {
+          manualErr.classList.remove('hidden')
+          manualErr.textContent = state.manualPathError
+        } else {
+          manualErr.classList.add('hidden')
+        }
+
+        // Track Probe Card
+        const emptyEl = document.getElementById('trackProbeEmpty')
+        const loadingEl = document.getElementById('trackProbeLoading')
+        const resultEl = document.getElementById('trackProbeResult')
+        const noticeEl = document.getElementById('trackPreselectNotice')
+
+        if (state.probing) {
+          emptyEl.classList.add('hidden')
+          loadingEl.classList.remove('hidden')
+          resultEl.classList.add('hidden')
+          noticeEl.classList.add('hidden')
+        } else if (state.probedMedia) {
+          emptyEl.classList.add('hidden')
+          loadingEl.classList.add('hidden')
+          resultEl.classList.remove('hidden')
+          noticeEl.classList.remove('hidden')
+
+          document.getElementById('probedFileMeta').textContent = `${state.probedMedia.path} (${state.probedMedia.size}, ${state.probedMedia.duration})`
+
+          const hasItalian = state.probedMedia.tracks.some(t => t.language === 'ita' || t.language === 'it')
+          if (hasItalian) {
+            noticeEl.className = 'sf-chip sf-chip-success'
+            noticeEl.textContent = '已自动预选意大利语音轨'
+          } else {
+            noticeEl.className = 'sf-chip sf-chip-warning'
+            noticeEl.textContent = '未检测到语言标签，已默认选中第一条音轨，请手动确认'
+          }
+
+          document.getElementById('audioTrackList').innerHTML = state.probedMedia.tracks.map(track => {
+            const isChecked = state.selectedTrackIndex === track.index
+            const isIta = track.language === 'ita' || track.language === 'it'
+            const cardBorder = isChecked
+              ? 'border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_7%,transparent)]'
+              : 'border-[var(--border)] bg-[var(--background)] hover:bg-[color-mix(in_srgb,var(--foreground)_3%,transparent)]'
+
+            return `
+              <button type="button" role="radio" aria-checked="${isChecked}" data-action="select-track" data-track-index="${track.index}"
+                class="w-full text-left px-3.5 py-2.5 rounded-[0.25rem] border ${cardBorder} flex flex-col sm:flex-row sm:items-center justify-between gap-2 cursor-pointer transition-colors">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${isChecked ? 'border-[var(--primary)]' : 'border-[var(--muted-foreground)]'}">
+                    ${isChecked ? '<span class="w-2 h-2 rounded-full bg-[var(--primary)]"></span>' : ''}
+                  </span>
+                  <span class="font-mono tabular-nums text-xs font-semibold shrink-0">#${track.index}</span>
+                  <span class="sf-chip ${isIta ? 'sf-chip-accent' : 'sf-chip-neutral'} font-mono">${escapeHtml(track.language || '未标注')}</span>
+                  <span class="text-xs font-medium truncate">${escapeHtml(track.title || '未命名音轨')}</span>
+                </div>
+                <div class="flex items-center gap-2 pl-7 sm:pl-0 shrink-0">
+                  ${track.isDefault ? `<span class="sf-chip ${isIta ? 'sf-chip-success' : 'sf-chip-warning'}">${isIta ? '自动预选' : '默认第一条'}</span>` : ''}
+                  <span class="text-xs font-mono text-[var(--muted-foreground)]">${escapeHtml(track.codec)} ${escapeHtml(track.channels)}</span>
+                </div>
+              </button>
+            `
+          }).join('')
+        } else {
+          emptyEl.classList.remove('hidden')
+          loadingEl.classList.add('hidden')
+          resultEl.classList.add('hidden')
+          noticeEl.classList.add('hidden')
+        }
+
+        // Options & Context
+        document.getElementById('switchVocalSep').setAttribute('aria-checked', String(state.enableVocalSeparation))
+        document.getElementById('switchAutoSave').setAttribute('aria-checked', String(state.autoSaveSubtitle))
+
+        const bodyEl = document.getElementById('contextDisclosureBody')
+        const chevEl = document.getElementById('contextChevron')
+        const toggleBtn = document.getElementById('toggleContextDisclosureBtn')
+        toggleBtn.setAttribute('aria-expanded', String(state.contextExpanded))
+        if (state.contextExpanded) {
+          bodyEl.classList.remove('hidden')
+          chevEl.style.transform = 'rotate(90deg)'
+        } else {
+          bodyEl.classList.add('hidden')
+          chevEl.style.transform = 'rotate(0deg)'
+        }
+
+        const filledParts = []
+        if (state.createContext.title.trim()) filledParts.push('片名')
+        if (state.createContext.synopsis.trim()) filledParts.push('简介')
+        const validGlossaryCount = state.createContext.glossary.filter(g => g.source.trim() || g.target.trim()).length
+        if (validGlossaryCount) filledParts.push(`${validGlossaryCount} 条词表`)
+
+        const summaryChip = document.getElementById('contextSummaryChip')
+        if (filledParts.length) {
+          summaryChip.className = 'sf-chip sf-chip-accent'
+          summaryChip.textContent = '已填：' + filledParts.join('、')
+        } else {
+          summaryChip.className = 'sf-chip sf-chip-neutral'
+          summaryChip.textContent = '未填写'
+        }
+
+        renderGlossaryRows(document.getElementById('createGlossaryRows'), state.createContext.glossary, 'create')
+
+        const summaryEl = document.getElementById('createSummaryText')
+        const submitBtn = document.getElementById('submitTaskBtn')
+        if (state.probedMedia && state.selectedTrackIndex !== null) {
+          const track = state.probedMedia.tracks.find(t => t.index === state.selectedTrackIndex)
+          summaryEl.innerHTML = `已选 <span class="font-mono text-[var(--foreground)]">${escapeHtml(state.probedMedia.fileName)}</span> / <span class="font-mono">音轨 #${track.index} (${escapeHtml(track.language || '未标注')})</span>`
+          submitBtn.disabled = false
+        } else {
+          summaryEl.textContent = '尚未选择影片与音轨'
+          submitBtn.disabled = true
+        }
+      }
+
+      function renderGlossaryRows(container, glossaryArray, scope) {
+        if (!glossaryArray.length) {
+          container.innerHTML = '<div class="text-xs text-[var(--muted-foreground)] py-1">暂无专有名词词条，点击「添加词条」补充人名或地名译法。</div>'
+          return
+        }
+        container.innerHTML = glossaryArray.map((entry, idx) => `
+          <div class="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 items-center">
+            <input type="text" data-glossary-scope="${scope}" data-glossary-idx="${idx}" data-glossary-field="source"
+              value="${escapeHtml(entry.source)}" placeholder="意大利语原词（如 Jep）" class="sf-input text-xs px-2.5 py-1.5" />
+            <input type="text" data-glossary-scope="${scope}" data-glossary-idx="${idx}" data-glossary-field="target"
+              value="${escapeHtml(entry.target)}" placeholder="中文译法（如 杰普）" class="sf-input text-xs px-2.5 py-1.5" />
+            <button type="button" data-action="remove-glossary" data-glossary-scope="${scope}" data-glossary-idx="${idx}"
+              class="sf-btn sf-btn-ghost sf-btn-sm text-[var(--muted-foreground)] justify-self-end" aria-label="删除词条">
+              删除
+            </button>
+          </div>
+        `).join('')
+      }
+
+      /* ---------------- Render: View 3 — Task Detail ---------------- */
+      function renderDetailView() {
+        const task = getTaskById(state.selectedTaskId)
+        if (!task) {
+          state.view = 'tasks'
+          renderAll()
+          return
+        }
+
+        const meta = statusMeta(task.status)
+        const trackLabel = task.audioTrackMeta
+          ? `音轨 #${task.audioTrackMeta.index} (${task.audioTrackMeta.language || '未标注'}) ${task.audioTrackMeta.codec} ${task.audioTrackMeta.channels}`
+          : '默认音轨'
+
+        let deliveryButtons = ''
+        if (task.status === 'completed') {
+          const saveLabel = task.outputPath ? '覆盖保存至电影同目录' : '保存至电影同目录'
+          deliveryButtons = `
+            <button type="button" data-action="save-to-movie-dir" data-id="${task.id}" class="sf-btn sf-btn-primary">${saveLabel}</button>
+            <button type="button" data-action="download-srt" data-id="${task.id}" class="sf-btn sf-btn-secondary">下载纯中文 .srt</button>
+            <button type="button" data-action="open-retranslate" data-id="${task.id}" class="sf-btn sf-btn-secondary">修改上下文并重译</button>
+          `
+        } else if (task.status === 'failed' && task.hasTranscript) {
+          const remaining = Math.max(0, task.totalSegmentsCount - task.translatedSegmentsCount)
+          deliveryButtons = `
+            <button type="button" data-action="resume-task" data-id="${task.id}" class="sf-btn sf-btn-primary">继续翻译剩余 ${remaining} 句</button>
+            <button type="button" data-action="open-retranslate" data-id="${task.id}" class="sf-btn sf-btn-secondary">修改上下文并重译</button>
+          `
+        } else if (isActiveStatus(task.status)) {
+          deliveryButtons = `
+            <button type="button" data-action="request-cancel" data-id="${task.id}" class="sf-btn sf-btn-danger-outline">取消任务</button>
+          `
+        } else if (task.hasTranscript) {
+          deliveryButtons = `
+            <button type="button" data-action="open-retranslate" data-id="${task.id}" class="sf-btn sf-btn-secondary">修改上下文并重译</button>
+          `
+        }
+
+        document.getElementById('detailHeaderBar').innerHTML = `
+          <div class="space-y-2 min-w-0">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <span class="sf-chip ${meta.chipClass}">${meta.label}</span>
+              <h2 class="text-xl font-semibold tracking-tight">${escapeHtml(task.title)}</h2>
+            </div>
+            <p class="font-mono text-xs text-[var(--muted-foreground)] break-all">${escapeHtml(task.sourcePath)}</p>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
+              <span class="font-mono">${escapeHtml(trackLabel)}</span>
+              <span>人声分离：${task.enableVocalSeparation ? '开启' : '关闭'}</span>
+              <span class="font-mono tabular-nums">已译 ${task.translatedSegmentsCount} / ${task.totalSegmentsCount} 句</span>
+            </div>
+            ${task.outputPath ? `
+              <div class="text-xs text-[var(--success)] flex flex-wrap items-center gap-2 pt-0.5">
+                <span>已保存字幕产物：</span>
+                <span class="font-mono break-all">${escapeHtml(task.outputPath)}</span>
+                ${task.subtitleNeedsOverwriteSave ? '<span class="sf-chip sf-chip-warning">已重译，待覆盖更新文件</span>' : ''}
+              </div>
+            ` : ''}
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            ${deliveryButtons}
+          </div>
+        `
+
+        // Status / Breakpoint / Live Banner
+        const bannerEl = document.getElementById('detailStatusBanner')
+        if (task.status === 'failed' && task.hasTranscript) {
+          bannerEl.className = 'sf-card p-4 border-l-2 border-l-[var(--error)] flex flex-col sm:flex-row sm:items-center justify-between gap-3'
+          bannerEl.innerHTML = `
+            <div class="space-y-1 text-xs">
+              <div class="font-semibold text-[var(--error)]">翻译阶段中断，已启用断点保护</div>
+              <p class="text-[var(--foreground)] leading-relaxed">${escapeHtml(task.errorMessage)}</p>
+            </div>
+            <button type="button" data-action="resume-task" data-id="${task.id}" class="sf-btn sf-btn-primary sf-btn-sm shrink-0">继续翻译</button>
+          `
+        } else if (isActiveStatus(task.status)) {
+          bannerEl.className = 'sf-card p-4 border-l-2 border-l-[var(--primary)] space-y-2'
+          bannerEl.innerHTML = `
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="font-medium">${escapeHtml(task.stageMessage || '正在执行字幕流水线...')}</span>
+              <span class="font-mono tabular-nums font-semibold">${task.progress}%</span>
+            </div>
+            <div class="sf-progress-track"><div class="sf-progress-bar" style="width:${task.progress}%"></div></div>
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" data-action="sim-advance" data-id="${task.id}" class="sf-btn sf-btn-secondary sf-btn-sm">推进翻译完成</button>
+            </div>
+          `
+        } else {
+          bannerEl.className = 'hidden'
+          bannerEl.innerHTML = ''
+        }
+
+        // Tabs
+        const tabSeg = document.getElementById('detailTabSegments')
+        const tabMeta = document.getElementById('detailTabMeta')
+        const panelSeg = document.getElementById('detailPanelSegments')
+        const panelMeta = document.getElementById('detailPanelMeta')
+
+        if (state.detailTab === 'segments') {
+          tabSeg.className = 'pb-3 text-xs font-medium border-b-2 border-[var(--primary)] text-[var(--foreground)] cursor-pointer whitespace-nowrap'
+          tabSeg.setAttribute('aria-selected', 'true')
+          tabMeta.className = 'pb-3 text-xs font-medium border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer whitespace-nowrap'
+          tabMeta.setAttribute('aria-selected', 'false')
+          panelSeg.classList.remove('hidden')
+          panelMeta.classList.add('hidden')
+          renderDetailSegments(task)
+        } else {
+          tabMeta.className = 'pb-3 text-xs font-medium border-b-2 border-[var(--primary)] text-[var(--foreground)] cursor-pointer whitespace-nowrap'
+          tabMeta.setAttribute('aria-selected', 'true')
+          tabSeg.className = 'pb-3 text-xs font-medium border-b-2 border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)] cursor-pointer whitespace-nowrap'
+          tabSeg.setAttribute('aria-selected', 'false')
+          panelMeta.classList.remove('hidden')
+          panelSeg.classList.add('hidden')
+          renderDetailMeta(task)
+        }
+      }
+
+      function highlightGlossary(text, glossary, field) {
+        let html = escapeHtml(text)
+        if (!glossary || !glossary.length) return html
+        glossary.forEach(entry => {
+          const term = (entry[field] || '').trim()
+          if (!term) return
+          const escapedTerm = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+          const regex = new RegExp(escapedTerm, 'gi')
+          html = html.replace(regex, match => `<span class="sf-glossary-mark">${match}</span>`)
+        })
+        return html
+      }
+
+      function renderDetailSegments(task) {
+        const segFilterPills = document.querySelectorAll('#segmentFilterPills .seg-filter-pill')
+        segFilterPills.forEach(btn => {
+          const f = btn.getAttribute('data-seg-filter')
+          btn.className = f === state.segmentFilter
+            ? 'seg-filter-pill sf-btn sf-btn-sm sf-btn-primary'
+            : 'seg-filter-pill sf-btn sf-btn-sm sf-btn-secondary'
+        })
+
+        const glossary = (task.movieContext && task.movieContext.glossary) || []
+        const q = state.segmentSearch.trim().toLowerCase()
+
+        const segments = (task.segments || []).filter(seg => {
+          if (state.segmentFilter === 'untranslated' && seg.translatedText) return false
+          if (state.segmentFilter === 'glossary') {
+            const hit = glossary.some(g =>
+              (g.source && seg.sourceText.toLowerCase().includes(g.source.toLowerCase())) ||
+              (g.target && seg.translatedText && seg.translatedText.includes(g.target))
+            )
+            if (!hit) return false
+          }
+          if (q) {
+            const matchSrc = seg.sourceText.toLowerCase().includes(q)
+            const matchZh = (seg.translatedText || '').toLowerCase().includes(q)
+            if (!matchSrc && !matchZh) return false
+          }
+          return true
+        })
+
+        const wrap = document.getElementById('segmentsTableWrap')
+        if (!segments.length) {
+          wrap.innerHTML = '<div class="p-8 text-center text-xs text-[var(--muted-foreground)]">没有符合当前检索条件的字幕分句。</div>'
+        } else {
+          const desktopRows = segments.map(seg => {
+            const dur = ((seg.endMs - seg.startMs) / 1000).toFixed(1)
+            const srcHtml = highlightGlossary(seg.sourceText, glossary, 'source')
+            const zhHtml = seg.translatedText
+              ? `<div class="whitespace-pre-line leading-relaxed text-[var(--foreground)]">${highlightGlossary(seg.translatedText, glossary, 'target')}</div>`
+              : `<span class="sf-chip sf-chip-warning">尚未翻译（等待断点续翻）</span>`
+
+            return `
+              <tr class="border-b border-[var(--card-border)] last:border-b-0 hover:bg-[color-mix(in_srgb,var(--foreground)_2%,transparent)]">
+                <td class="px-5 py-3.5 align-top w-52 shrink-0">
+                  <div class="font-mono tabular-nums text-xs font-semibold">#${String(seg.seq).padStart(3, '0')}</div>
+                  <div class="font-mono tabular-nums text-xs text-[var(--muted-foreground)] mt-1">${formatSrtTimestamp(seg.startMs)}</div>
+                  <div class="font-mono tabular-nums text-xs text-[var(--muted-foreground)]">${formatSrtTimestamp(seg.endMs)} <span class="opacity-75">(${dur}s)</span></div>
+                </td>
+                <td class="px-4 py-3.5 align-top text-sm leading-relaxed text-[var(--muted-foreground)]">${srcHtml}</td>
+                <td class="px-5 py-3.5 align-top text-sm">${zhHtml}</td>
+              </tr>
+            `
+          }).join('')
+
+          const mobileCards = segments.map(seg => {
+            const dur = ((seg.endMs - seg.startMs) / 1000).toFixed(1)
+            const srcHtml = highlightGlossary(seg.sourceText, glossary, 'source')
+            const zhHtml = seg.translatedText
+              ? `<div class="whitespace-pre-line text-sm leading-relaxed text-[var(--foreground)]">${highlightGlossary(seg.translatedText, glossary, 'target')}</div>`
+              : `<span class="sf-chip sf-chip-warning">尚未翻译（等待断点续翻）</span>`
+
+            return `
+              <div class="p-4 space-y-2 border-b border-[var(--card-border)] last:border-b-0">
+                <div class="flex items-center justify-between gap-2 text-xs font-mono tabular-nums text-[var(--muted-foreground)]">
+                  <span class="font-semibold text-[var(--foreground)]">#${String(seg.seq).padStart(3, '0')}</span>
+                  <span>${formatSrtTimestamp(seg.startMs)} → ${formatSrtTimestamp(seg.endMs)} (${dur}s)</span>
+                </div>
+                <p class="text-xs leading-relaxed text-[var(--muted-foreground)]">${srcHtml}</p>
+                <div class="pt-1">${zhHtml}</div>
+              </div>
+            `
+          }).join('')
+
+          wrap.innerHTML = `
+            <div class="hidden sm:block overflow-x-auto">
+              <table class="w-full text-left border-collapse">
+                <thead>
+                  <tr class="border-b border-[var(--card-border)] bg-[var(--background)] text-xs text-[var(--muted-foreground)]">
+                    <th class="px-5 py-2.5 font-medium">序号与时间轴</th>
+                    <th class="px-4 py-2.5 font-medium">意大利语原文（原始转录）</th>
+                    <th class="px-5 py-2.5 font-medium">中文译文（纯中文导出内容）</th>
+                  </tr>
+                </thead>
+                <tbody>${desktopRows}</tbody>
+              </table>
+            </div>
+            <div class="sm:hidden">${mobileCards}</div>
+          `
+        }
+
+        document.getElementById('segmentsFooterNote').innerHTML = `
+          <span>当前预览 ${segments.length} 条样本分句（全片共 ${task.totalSegmentsCount} 条字幕分句）</span>
+          <span>原型演示展示前 10 条代表性分句</span>
+        `
+      }
+
+      function renderDetailMeta(task) {
+        const ctx = task.movieContext
+        const glossaryHtml = ctx && ctx.glossary && ctx.glossary.length
+          ? ctx.glossary.map(g => `
+              <div class="flex items-center justify-between px-3 py-2 border-b border-[var(--border)] last:border-b-0 text-xs">
+                <span class="font-mono text-[var(--muted-foreground)]">${escapeHtml(g.source)}</span>
+                <span class="font-medium">${escapeHtml(g.target)}</span>
+              </div>
+            `).join('')
+          : '<div class="px-3 py-3 text-xs text-[var(--muted-foreground)]">未配置专有名词词表</div>'
+
+        document.getElementById('detailPanelMeta').innerHTML = `
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <h3 class="text-sm font-semibold">影片上下文 (Movie Context)</h3>
+                ${task.hasTranscript ? `<button type="button" data-action="open-retranslate" data-id="${task.id}" class="sf-btn sf-btn-secondary sf-btn-sm">编辑并重译</button>` : ''}
+              </div>
+              <div class="sf-surface p-4 space-y-3 text-xs">
+                <div>
+                  <div class="text-[var(--muted-foreground)] mb-1">片名</div>
+                  <div class="font-medium">${escapeHtml((ctx && ctx.title) || task.title)}</div>
+                </div>
+                <div>
+                  <div class="text-[var(--muted-foreground)] mb-1">剧情简介与风格说明</div>
+                  <div class="leading-relaxed">${escapeHtml((ctx && ctx.synopsis) || '未填写剧情简介')}</div>
+                </div>
+                <div>
+                  <div class="text-[var(--muted-foreground)] mb-1.5">专有名词词表</div>
+                  <div class="border border-[var(--border)] rounded-[0.25rem] bg-[var(--background)] overflow-hidden">${glossaryHtml}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="space-y-3">
+              <h3 class="text-sm font-semibold">任务技术元数据</h3>
+              <div class="sf-surface p-4 space-y-2.5 text-xs">
+                <div class="flex justify-between gap-4">
+                  <span class="text-[var(--muted-foreground)] shrink-0">任务编号</span>
+                  <span class="font-mono">${escapeHtml(task.id)}</span>
+                </div>
+                <div class="flex justify-between gap-4">
+                  <span class="text-[var(--muted-foreground)] shrink-0">选中音轨</span>
+                  <span class="font-mono text-right">#${task.audioTrackIndex} (${escapeHtml(task.audioTrackMeta?.language || '未标注')}) ${escapeHtml(task.audioTrackMeta?.codec || '')}</span>
+                </div>
+                <div class="flex justify-between gap-4">
+                  <span class="text-[var(--muted-foreground)] shrink-0">人声分离</span>
+                  <span>${task.enableVocalSeparation ? '开启' : '关闭'}</span>
+                </div>
+                <div class="flex justify-between gap-4">
+                  <span class="text-[var(--muted-foreground)] shrink-0">自动保存同目录</span>
+                  <span>${task.autoSaveSubtitle ? '开启' : '关闭'}</span>
+                </div>
+                <div class="flex justify-between gap-4">
+                  <span class="text-[var(--muted-foreground)] shrink-0">创建时间</span>
+                  <span class="font-mono tabular-nums">${escapeHtml(task.createdAt)}</span>
+                </div>
+                <div class="flex justify-between gap-4">
+                  <span class="text-[var(--muted-foreground)] shrink-0">最近更新</span>
+                  <span class="font-mono tabular-nums">${escapeHtml(task.updatedAt)}</span>
+                </div>
+                <div class="pt-2 border-t border-[var(--border)] text-[var(--muted-foreground)] leading-relaxed">
+                  ${task.hasTranscript
+                    ? '原始转录已持久化落库，大体积临时 WAV 与人声分离文件已自动清理。'
+                    : '尚未完成原始转录落库。'}
+                </div>
+              </div>
+            </div>
+          </div>
+        `
+      }
+
+      /* ---------------- Modals ---------------- */
+      function openModal(modalConfig) {
+        state.modal = modalConfig
+        renderModal()
+      }
+
+      function closeModal() {
+        state.modal = null
+        state.retranslateDraft = null
+        document.getElementById('modalBackdrop').classList.add('hidden')
+      }
+
+      function renderModal() {
+        const backdrop = document.getElementById('modalBackdrop')
+        const dialog = document.getElementById('modalDialog')
+
+        if (!state.modal) {
+          backdrop.classList.add('hidden')
+          return
+        }
+
+        backdrop.classList.remove('hidden')
+        const m = state.modal
+
+        if (m.type === 'cancel') {
+          const task = getTaskById(m.taskId)
+          dialog.innerHTML = `
+            <h3 class="text-base font-semibold">确认取消任务</h3>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              确定要中止 <span class="font-medium text-[var(--foreground)]">${escapeHtml(task.title)}</span> 的当前流水线吗？任务端将立即停止音轨处理或翻译批次，并释放单任务执行锁。
+            </p>
+            <div class="flex items-center justify-end gap-2 pt-2">
+              <button type="button" data-action="close-modal" class="sf-btn sf-btn-secondary">继续运行</button>
+              <button type="button" data-action="confirm-cancel" data-id="${task.id}" class="sf-btn sf-btn-danger-solid">确认取消任务</button>
+            </div>
+          `
+        } else if (m.type === 'delete') {
+          const task = getTaskById(m.taskId)
+          dialog.innerHTML = `
+            <h3 class="text-base font-semibold">确认删除任务</h3>
+            <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+              将永久删除 <span class="font-medium text-[var(--foreground)]">${escapeHtml(task.title)}</span> 的任务记录、已保存的字幕分句以及对应的本地临时工作目录（不会删除原电影文件与已导出的 <span class="font-mono">.zh.srt</span>）。
+            </p>
+            <div class="flex items-center justify-end gap-2 pt-2">
+              <button type="button" data-action="close-modal" class="sf-btn sf-btn-secondary">取消</button>
+              <button type="button" data-action="confirm-delete" data-id="${task.id}" class="sf-btn sf-btn-danger-solid">确认删除</button>
+            </div>
+          `
+        } else if (m.type === 'overwrite-srt') {
+          const task = getTaskById(m.taskId)
+          const targetPath = deriveSrtOutputPath(task.sourcePath)
+          dialog.innerHTML = `
+            <h3 class="text-base font-semibold">覆盖保存中文字幕产物</h3>
+            <div class="space-y-2.5 text-xs">
+              <p class="text-[var(--muted-foreground)] leading-relaxed">
+                目标电影目录已存在同名中文字幕文件，确认后将直接写入最新纯中文译文并覆盖原文件，便于播放器自动加载最新字幕：
+              </p>
+              <div class="sf-surface p-3 font-mono text-[var(--foreground)] break-all">${escapeHtml(targetPath)}</div>
+            </div>
+            <div class="flex items-center justify-end gap-2 pt-2">
+              <button type="button" data-action="close-modal" class="sf-btn sf-btn-secondary">取消</button>
+              <button type="button" data-action="confirm-overwrite-srt" data-id="${task.id}" class="sf-btn sf-btn-primary">确认覆盖保存</button>
+            </div>
+          `
+        } else if (m.type === 'retranslate') {
+          const task = getTaskById(m.taskId)
+          if (!state.retranslateDraft) {
+            const ctx = task.movieContext || {}
+            state.retranslateDraft = {
+              title: ctx.title || task.title,
+              synopsis: ctx.synopsis || '',
+              glossary: (ctx.glossary || []).map(g => ({ source: g.source, target: g.target }))
+            }
+          }
+
+          dialog.innerHTML = `
+            <div class="space-y-1">
+              <h3 class="text-base font-semibold">修改影片上下文并重新翻译</h3>
+              <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
+                将直接复用已持久化的意大利语原始转录，跳过音轨提取与语音识别，仅重新执行中文翻译并覆盖当前译文。
+              </p>
+            </div>
+
+            <div class="space-y-3">
+              <div class="space-y-1">
+                <label for="retransTitleInput" class="block text-xs font-medium">影片片名</label>
+                <input id="retransTitleInput" type="text" value="${escapeHtml(state.retranslateDraft.title)}" class="sf-input w-full text-xs px-3 py-2" />
+              </div>
+              <div class="space-y-1">
+                <label for="retransSynopsisInput" class="block text-xs font-medium">剧情简介与风格说明</label>
+                <textarea id="retransSynopsisInput" rows="3" class="sf-input w-full text-xs px-3 py-2 resize-y">${escapeHtml(state.retranslateDraft.synopsis)}</textarea>
+              </div>
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="text-xs font-medium">专有名词词表</label>
+                  <button type="button" id="addRetransGlossaryBtn" class="sf-btn sf-btn-secondary sf-btn-sm">添加词条</button>
+                </div>
+                <div id="retransGlossaryRows" class="space-y-2"></div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--card-border)]">
+              <button type="button" data-action="close-modal" class="sf-btn sf-btn-secondary">取消</button>
+              <button type="button" data-action="confirm-retranslate" data-id="${task.id}" class="sf-btn sf-btn-primary">开始覆盖重译</button>
+            </div>
+          `
+          renderGlossaryRows(document.getElementById('retransGlossaryRows'), state.retranslateDraft.glossary, 'retranslate')
+        } else if (m.type === 'preview-srt') {
+          const task = getTaskById(m.taskId)
+          const srtContent = buildPureChineseSrt(task)
+          const outName = deriveSrtFileName(task.fileName)
+          dialog.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-base font-semibold">纯中文 .srt 字幕产物预览</h3>
+              <span class="sf-chip sf-chip-success font-mono">${escapeHtml(outName)}</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)]">以下为导出文件内容（仅包含纯中文译文，不含意大利语原文）：</p>
+            <pre class="sf-surface p-3.5 text-xs font-mono leading-relaxed overflow-x-auto max-h-72 whitespace-pre-wrap">${escapeHtml(srtContent)}</pre>
+            <div class="flex items-center justify-end gap-2 pt-1">
+              <button type="button" data-action="close-modal" class="sf-btn sf-btn-primary">关闭预览</button>
+            </div>
+          `
+        }
+      }
+
+      /* ---------------- Master Render ---------------- */
+      function renderAll() {
+        renderHeader()
+        const tasksView = document.getElementById('tasksView')
+        const createView = document.getElementById('createView')
+        const detailView = document.getElementById('detailView')
+
+        tasksView.classList.add('hidden')
+        createView.classList.add('hidden')
+        detailView.classList.add('hidden')
+
+        if (state.view === 'tasks') {
+          tasksView.classList.remove('hidden')
+          renderSpotlight()
+          renderTaskList()
+        } else if (state.view === 'create') {
+          createView.classList.remove('hidden')
+          renderCreateView()
+        } else if (state.view === 'detail') {
+          detailView.classList.remove('hidden')
+          renderDetailView()
+        }
+      }
+
+      /* ---------------- Flows & Actions ---------------- */
+      function resetCreateForm() {
+        state.probedMedia = null
+        state.selectedTrackIndex = null
+        state.manualPath = ''
+        state.manualPathError = ''
+        state.mediaQuery = ''
+        state.createContext = { title: '', synopsis: '', glossary: [] }
+        state.contextExpanded = false
+        document.getElementById('mediaSearchInput').value = ''
+        document.getElementById('manualPathInput').value = ''
+        document.getElementById('ctxTitleInput').value = ''
+        document.getElementById('ctxSynopsisInput').value = ''
+      }
+
+      function startProbe(mediaTemplate) {
+        if (!state.workerConnected) {
+          state.probedMedia = null
+          state.selectedTrackIndex = null
+          if (state.sourceTab === 'manual') {
+            state.manualPathError = '任务端当前未连接（http://127.0.0.1:8001），无法探测本地视频音轨。'
+          } else {
+            showToast('任务端未连接，无法执行音轨探测', 'error')
+          }
+          renderAll()
+          return
+        }
+
+        state.manualPathError = ''
+        state.probing = true
+        renderAll()
+
+        setTimeout(() => {
+          state.probing = false
+          state.probedMedia = mediaTemplate
+          const defaultTrack = mediaTemplate.tracks.find(t => t.isDefault) || mediaTemplate.tracks[0]
+          state.selectedTrackIndex = defaultTrack ? defaultTrack.index : 0
+          state.createContext.title = mediaTemplate.suggestedTitle || mediaTemplate.fileName
+          document.getElementById('ctxTitleInput').value = state.createContext.title
+          renderAll()
+        }, 280)
+      }
+
+      function attemptCreateTask() {
+        if (!state.probedMedia || state.selectedTrackIndex === null) return
+        if (!state.workerConnected) {
+          showToast('任务端未连接，无法启动字幕任务', 'error')
+          return
+        }
+
+        const active = getActiveTask()
+        if (active) {
+          state.mutexConflictMessage = `当前已有任务正在运行（${active.title}）。本地 GPU 仅支持单任务执行以防止显存溢出，请等待完成或取消当前任务后再试。`
+          renderCreateView()
+          document.getElementById('mutexAlertBanner').scrollIntoView({ behavior: 'smooth', block: 'center' })
+          return
+        }
+
+        const track = state.probedMedia.tracks.find(t => t.index === state.selectedTrackIndex)
+        const cleanGlossary = state.createContext.glossary.filter(g => g.source.trim() && g.target.trim())
+        const hasContext = state.createContext.title.trim() || state.createContext.synopsis.trim() || cleanGlossary.length
+
+        const newTask = {
+          id: 'task-' + Math.floor(1000 + Math.random() * 8999),
+          title: state.createContext.title.trim() || state.probedMedia.suggestedTitle || state.probedMedia.fileName,
+          fileName: state.probedMedia.fileName,
+          sourcePath: state.probedMedia.path,
+          outputPath: null,
+          status: 'extracting',
+          progress: 14,
+          stageMessage: `正在使用 ffmpeg 提取音轨 #${track.index}（单声道 16kHz）...`,
+          audioTrackIndex: track.index,
+          audioTrackMeta: track,
+          enableVocalSeparation: state.enableVocalSeparation,
+          autoSaveSubtitle: state.autoSaveSubtitle,
+          reusedTranscript: false,
+          subtitleNeedsOverwriteSave: false,
+          totalSegmentsCount: 240,
+          translatedSegmentsCount: 0,
+          hasTranscript: false,
+          movieContext: hasContext ? {
+            title: state.createContext.title.trim(),
+            synopsis: state.createContext.synopsis.trim(),
+            glossary: cleanGlossary
+          } : null,
+          segments: [],
+          errorMessage: null,
+          createdAt: '2026-12-11 17:10',
+          updatedAt: '2026-12-11 17:10'
+        }
+
+        state.tasks.unshift(newTask)
+        resetCreateForm()
+        state.view = 'tasks'
+        showToast(`已创建并启动任务：${newTask.title}`, 'success')
+        renderAll()
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }
+
+      function advanceTaskStage(taskId) {
+        const task = getTaskById(taskId)
+        if (!task) return
+
+        if (task.status === 'pending' || task.status === 'extracting') {
+          task.status = 'transcribing'
+          task.progress = 42
+          task.stageMessage = task.enableVocalSeparation
+            ? '已完成人声分离，正在进行意大利语语音识别与词级切分...'
+            : '正在进行意大利语语音识别与长句切分...'
+        } else if (task.status === 'transcribing') {
+          task.status = 'translating'
+          task.progress = 72
+          task.hasTranscript = true
+          task.segments = makeParadisoSegments(4)
+          task.translatedSegmentsCount = Math.floor(task.totalSegmentsCount * 0.4)
+          task.stageMessage = '原始转录已落库并清理临时音轨，正在分批翻译为中文...'
+        } else if (task.status === 'translating') {
+          task.status = 'completed'
+          task.progress = 100
+          task.hasTranscript = true
+          task.translatedSegmentsCount = task.totalSegmentsCount
+          task.segments = task.id === 'task-8390'
+            ? makeBellezzaSegments(task.movieContext?.glossary)
+            : makeParadisoSegments(10)
+          task.stageMessage = '已完成全部字幕分句中文翻译'
+          if (task.autoSaveSubtitle) {
+            task.outputPath = deriveSrtOutputPath(task.sourcePath)
+            task.subtitleNeedsOverwriteSave = false
+          }
+          showToast(`《${task.title}》翻译完成${task.outputPath ? '，已自动保存 .zh.srt' : ''}`, 'success')
+        }
+        task.updatedAt = '2026-12-11 17:11'
+        renderAll()
+      }
+
+      function simulateTranslationFail(taskId) {
+        const task = getTaskById(taskId)
+        if (!task) return
+        task.status = 'failed'
+        task.hasTranscript = true
+        task.progress = 68
+        if (!task.segments.length) {
+          task.segments = makeParadisoSegments(6)
+        }
+        task.translatedSegmentsCount = Math.floor(task.totalSegmentsCount * 0.6)
+        task.stageMessage = '翻译阶段中断'
+        task.errorMessage = `第 4 批翻译请求超时（已自动重试 3 次），前 ${task.translatedSegmentsCount} 条字幕分句译文已安全保存，可从断点继续翻译`
+        task.updatedAt = '2026-12-11 17:11'
+        showToast(`《${task.title}》翻译中断，已保留已完成批次`, 'warning')
+        renderAll()
+      }
+
+      function resumeTaskTranslation(taskId) {
+        const task = getTaskById(taskId)
+        if (!task) return
+        if (!state.workerConnected) {
+          showToast('任务端未连接，无法继续翻译', 'error')
+          return
+        }
+        const active = getActiveTask()
+        if (active && active.id !== task.id) {
+          showToast(`409 冲突：已有任务「${active.title}」正在运行，无法同时续翻`, 'error')
+          return
+        }
+
+        task.status = 'translating'
+        task.reusedTranscript = true
+        task.errorMessage = null
+        task.stageMessage = `已跳过语音识别，正在从第 ${task.translatedSegmentsCount + 1} 句起继续翻译剩余字幕分句...`
+        task.updatedAt = '2026-12-11 17:12'
+        showToast(`已启动断点续翻：${task.title}`, 'success')
+        renderAll()
+
+        setTimeout(() => {
+          const current = getTaskById(taskId)
+          if (!current || current.status !== 'translating') return
+          current.status = 'completed'
+          current.progress = 100
+          current.translatedSegmentsCount = current.totalSegmentsCount
+          current.segments = current.id === 'task-8390'
+            ? makeBellezzaSegments(current.movieContext?.glossary)
+            : makeParadisoSegments(10)
+          current.stageMessage = '已完成全部剩余字幕分句翻译'
+          if (current.autoSaveSubtitle) {
+            current.outputPath = deriveSrtOutputPath(current.sourcePath)
+          }
+          showToast(`《${current.title}》断点续翻完成`, 'success')
+          renderAll()
+        }, 1300)
+      }
+
+      function triggerRetranslate(taskId) {
+        const task = getTaskById(taskId)
+        if (!task || !state.retranslateDraft) return
+        const active = getActiveTask()
+        if (active && active.id !== task.id) {
+          showToast(`409 冲突：当前已有任务「${active.title}」运行中，无法重译`, 'error')
+          return
+        }
+
+        const draft = state.retranslateDraft
+        const cleanGlossary = draft.glossary.filter(g => g.source.trim() && g.target.trim())
+        task.movieContext = {
+          title: draft.title.trim(),
+          synopsis: draft.synopsis.trim(),
+          glossary: cleanGlossary
+        }
+        task.title = draft.title.trim() || task.title
+        task.status = 'translating'
+        task.reusedTranscript = true
+        task.progress = 45
+        task.errorMessage = null
+        task.stageMessage = '正在复用已有原始转录，结合新影片上下文覆盖重译...'
+        closeModal()
+        showToast('已启动覆盖重译（跳过音轨提取与语音识别）', 'success')
+        renderAll()
+
+        setTimeout(() => {
+          const current = getTaskById(taskId)
+          if (!current || current.status !== 'translating') return
+          current.status = 'completed'
+          current.progress = 100
+          current.translatedSegmentsCount = current.totalSegmentsCount
+          current.segments = current.id === 'task-8390'
+            ? makeBellezzaSegments(current.movieContext?.glossary)
+            : makeParadisoSegments(10)
+          current.stageMessage = '覆盖重译完成'
+          if (current.outputPath) {
+            current.subtitleNeedsOverwriteSave = true
+          }
+          showToast('覆盖重译完成！若需更新影片同目录字幕请点击覆盖保存', 'success')
+          renderAll()
+        }, 1200)
+      }
+
+      function downloadPureChineseSrt(task) {
+        const srtText = buildPureChineseSrt(task)
+        if (!srtText) {
+          showToast('暂无可导出的中文译文', 'warning')
+          return
+        }
+        const blob = new Blob([srtText], { type: 'text/plain;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = deriveSrtFileName(task.fileName)
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+
+        showToast(`已触发下载纯中文 ${deriveSrtFileName(task.fileName)}`, 'success', {
+          label: '预览 .srt',
+          onClick: () => openModal({ type: 'preview-srt', taskId: task.id })
+        })
+      }
+
+      function applyScenario(key) {
+        closeModal()
+        state.scenarioMenuOpen = false
+        document.getElementById('scenarioMenuPopover').classList.add('hidden')
+        document.getElementById('scenarioFabBtn').setAttribute('aria-expanded', 'false')
+
+        state.mutexConflictMessage = null
+        resetCreateForm()
+        state.detailTab = 'segments'
+        state.segmentFilter = 'all'
+        state.segmentSearch = ''
+        document.getElementById('segmentSearchInput').value = ''
+
+        if (key === 'tasks') {
+          state.tasks = buildInitialTasks()
+          state.taskFilter = 'all'
+          state.view = 'tasks'
+          state.selectedTaskId = null
+        } else if (key === 'empty') {
+          state.tasks = []
+          state.taskFilter = 'all'
+          state.view = 'tasks'
+          state.selectedTaskId = null
+        } else if (key === 'create') {
+          state.tasks = buildInitialTasks()
+          state.view = 'create'
+          state.selectedTaskId = null
+        } else if (key === 'mutex') {
+          state.tasks = buildInitialTasks()
+          state.view = 'create'
+          state.selectedTaskId = null
+          const active = getActiveTask()
+          state.mutexConflictMessage = `当前已有任务正在运行（${active ? active.title : '八部半'}）。本地 GPU 仅支持单任务执行以防止显存溢出，请等待完成或取消当前任务后再试。`
+        } else if (key === 'detail-completed') {
+          state.tasks = buildInitialTasks()
+          state.view = 'detail'
+          state.selectedTaskId = 'task-8390'
+        } else if (key === 'detail-failed') {
+          state.tasks = buildInitialTasks()
+          state.view = 'detail'
+          state.selectedTaskId = 'task-8344'
+        }
+
+        renderAll()
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }
+
+      /* ---------------- Event Wiring ---------------- */
+      document.getElementById('scenarioFabBtn').addEventListener('click', e => {
+        e.stopPropagation()
+        state.scenarioMenuOpen = !state.scenarioMenuOpen
+        document.getElementById('scenarioMenuPopover').classList.toggle('hidden', !state.scenarioMenuOpen)
+        document.getElementById('scenarioFabBtn').setAttribute('aria-expanded', String(state.scenarioMenuOpen))
+      })
+
+      document.querySelectorAll('#scenarioMenuPopover [data-scenario]').forEach(btn => {
+        btn.addEventListener('click', () => applyScenario(btn.getAttribute('data-scenario')))
+      })
+
+      document.getElementById('toggleWorkerHealthBtn').addEventListener('click', () => {
+        state.workerConnected = !state.workerConnected
+        renderHeader()
+        showToast(state.workerConnected ? '已模拟恢复任务端连接' : '已模拟任务端离线状态', state.workerConnected ? 'success' : 'error')
+      })
+
+      document.getElementById('healthPillBtn').addEventListener('click', e => {
+        e.stopPropagation()
+        state.healthPopoverOpen = !state.healthPopoverOpen
+        document.getElementById('healthPopover').classList.toggle('hidden', !state.healthPopoverOpen)
+        document.getElementById('healthPillBtn').setAttribute('aria-expanded', String(state.healthPopoverOpen))
+      })
+
+      document.addEventListener('click', e => {
+        const pop = document.getElementById('healthPopover')
+        if (state.healthPopoverOpen && !pop.contains(e.target) && !e.target.closest('#healthPillBtn')) {
+          state.healthPopoverOpen = false
+          pop.classList.add('hidden')
+          document.getElementById('healthPillBtn').setAttribute('aria-expanded', 'false')
+        }
+        const scenPop = document.getElementById('scenarioMenuPopover')
+        if (state.scenarioMenuOpen && !scenPop.contains(e.target) && !e.target.closest('#scenarioFabBtn')) {
+          state.scenarioMenuOpen = false
+          scenPop.classList.add('hidden')
+          document.getElementById('scenarioFabBtn').setAttribute('aria-expanded', 'false')
+        }
+      })
+
+      function goToTasksView() {
+        state.view = 'tasks'
+        state.selectedTaskId = null
+        state.mutexConflictMessage = null
+        renderAll()
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }
+
+      document.getElementById('headerBackBtn').addEventListener('click', goToTasksView)
+      document.getElementById('cancelCreateBtn').addEventListener('click', goToTasksView)
+      document.getElementById('mutexBackToTasksBtn').addEventListener('click', goToTasksView)
+
+      document.getElementById('goToCreateBtn').addEventListener('click', () => {
+        state.view = 'create'
+        state.mutexConflictMessage = null
+        renderAll()
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      })
+
+      document.getElementById('tabBrowseDir').addEventListener('click', () => {
+        state.sourceTab = 'browse'
+        state.manualPathError = ''
+        renderCreateView()
+      })
+
+      document.getElementById('tabManualPath').addEventListener('click', () => {
+        state.sourceTab = 'manual'
+        renderCreateView()
+      })
+
+      document.getElementById('mediaSearchInput').addEventListener('input', e => {
+        state.mediaQuery = e.target.value
+        renderCreateView()
+      })
+
+      document.getElementById('refreshMediaBtn').addEventListener('click', () => {
+        showToast('已重新扫描 /Volumes/Cinema/Italian（共 4 个视频文件）', 'neutral')
+      })
+
+      document.getElementById('fillValidPathBtn').addEventListener('click', () => {
+        const input = document.getElementById('manualPathInput')
+        input.value = MANUAL_VALID_PROBE.path
+        state.manualPath = MANUAL_VALID_PROBE.path
+        state.manualPathError = ''
+        renderCreateView()
+      })
+
+      document.getElementById('fillInvalidPathBtn').addEventListener('click', () => {
+        const input = document.getElementById('manualPathInput')
+        input.value = '/Volumes/Cinema/Missing.Film.1972.mkv'
+        state.manualPath = input.value
+        startManualProbe()
+      })
+
+      function startManualProbe() {
+        const val = document.getElementById('manualPathInput').value.trim()
+        state.manualPath = val
+        if (!val) {
+          state.manualPathError = '请输入本地电影文件的完整绝对路径。'
+          state.probedMedia = null
+          renderCreateView()
+          return
+        }
+        if (val.toLowerCase().includes('missing') || !/\.(mkv|mp4|mov|avi)$/i.test(val)) {
+          state.manualPathError = '找不到指定路径的本地视频文件，或扩展名不受支持，请检查路径拼写与磁盘挂载状态。'
+          state.probedMedia = null
+          state.selectedTrackIndex = null
+          renderCreateView()
+          return
+        }
+        const matchedCatalog = MEDIA_CATALOG.find(m => m.path === val)
+        if (matchedCatalog) {
+          startProbe(matchedCatalog)
+        } else {
+          const baseName = val.split(/[\\/]/).pop()
+          startProbe({ ...MANUAL_VALID_PROBE, path: val, fileName: baseName })
+        }
+      }
+
+      document.getElementById('probeManualPathBtn').addEventListener('click', startManualProbe)
+
+      document.getElementById('switchVocalSep').addEventListener('click', () => {
+        state.enableVocalSeparation = !state.enableVocalSeparation
+        renderCreateView()
+      })
+
+      document.getElementById('switchAutoSave').addEventListener('click', () => {
+        state.autoSaveSubtitle = !state.autoSaveSubtitle
+        renderCreateView()
+      })
+
+      document.getElementById('toggleContextDisclosureBtn').addEventListener('click', () => {
+        state.contextExpanded = !state.contextExpanded
+        renderCreateView()
+      })
+
+      document.getElementById('ctxTitleInput').addEventListener('input', e => {
+        state.createContext.title = e.target.value
+        renderCreateView()
+      })
+
+      document.getElementById('ctxSynopsisInput').addEventListener('input', e => {
+        state.createContext.synopsis = e.target.value
+        renderCreateView()
+      })
+
+      document.getElementById('addCreateGlossaryBtn').addEventListener('click', () => {
+        state.createContext.glossary.push({ source: '', target: '' })
+        renderCreateView()
+      })
+
+      document.getElementById('submitTaskBtn').addEventListener('click', attemptCreateTask)
+
+      document.getElementById('dismissMutexBtn').addEventListener('click', () => {
+        state.mutexConflictMessage = null
+        renderCreateView()
+      })
+
+      document.getElementById('detailTabSegments').addEventListener('click', () => {
+        state.detailTab = 'segments'
+        renderDetailView()
+      })
+
+      document.getElementById('detailTabMeta').addEventListener('click', () => {
+        state.detailTab = 'meta'
+        renderDetailView()
+      })
+
+      document.getElementById('segmentSearchInput').addEventListener('input', e => {
+        state.segmentSearch = e.target.value
+        const task = getTaskById(state.selectedTaskId)
+        if (task) renderDetailSegments(task)
+      })
+
+      document.querySelectorAll('#segmentFilterPills .seg-filter-pill').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.segmentFilter = btn.getAttribute('data-seg-filter')
+          const task = getTaskById(state.selectedTaskId)
+          if (task) renderDetailSegments(task)
+        })
+      })
+
+      document.getElementById('modalBackdrop').addEventListener('click', e => {
+        if (e.target.id === 'modalBackdrop') closeModal()
+      })
+
+      /* ---------------- Delegated Click & Input ---------------- */
+      document.addEventListener('click', e => {
+        const filterBtn = e.target.closest('#taskFilterPills .filter-pill')
+        if (filterBtn) {
+          state.taskFilter = filterBtn.getAttribute('data-filter')
+          renderTaskList()
+          return
+        }
+
+        const target = e.target.closest('[data-action]')
+        if (!target) {
+          if (e.target.id === 'addRetransGlossaryBtn' && state.retranslateDraft) {
+            state.retranslateDraft.glossary.push({ source: '', target: '' })
+            renderGlossaryRows(document.getElementById('retransGlossaryRows'), state.retranslateDraft.glossary, 'retranslate')
+          }
+          return
+        }
+
+        const action = target.getAttribute('data-action')
+        const taskId = target.getAttribute('data-id')
+
+        if (action === 'go-create') {
+          state.view = 'create'
+          renderAll()
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        } else if (action === 'reset-task-filter') {
+          state.taskFilter = 'all'
+          renderTaskList()
+        } else if (action === 'select-media') {
+          const media = MEDIA_CATALOG.find(m => m.id === target.getAttribute('data-media-id'))
+          if (media) startProbe(media)
+        } else if (action === 'select-track') {
+          state.selectedTrackIndex = Number(target.getAttribute('data-track-index'))
+          renderCreateView()
+        } else if (action === 'remove-glossary') {
+          const scope = target.getAttribute('data-glossary-scope')
+          const idx = Number(target.getAttribute('data-glossary-idx'))
+          if (scope === 'create') {
+            state.createContext.glossary.splice(idx, 1)
+            renderCreateView()
+          } else if (scope === 'retranslate' && state.retranslateDraft) {
+            state.retranslateDraft.glossary.splice(idx, 1)
+            renderGlossaryRows(document.getElementById('retransGlossaryRows'), state.retranslateDraft.glossary, 'retranslate')
+          }
+        } else if (action === 'open-detail') {
+          state.view = 'detail'
+          state.selectedTaskId = taskId
+          state.detailTab = 'segments'
+          state.segmentFilter = 'all'
+          state.segmentSearch = ''
+          document.getElementById('segmentSearchInput').value = ''
+          renderAll()
+          window.scrollTo({ top: 0, behavior: 'smooth' })
+        } else if (action === 'request-cancel') {
+          openModal({ type: 'cancel', taskId })
+        } else if (action === 'confirm-cancel') {
+          const task = getTaskById(taskId)
+          if (task) {
+            task.status = 'cancelled'
+            task.stageMessage = '用户手动取消任务'
+            task.updatedAt = '2026-12-11 17:12'
+            state.mutexConflictMessage = null
+            showToast(`已取消任务：${task.title}`, 'warning')
+          }
+          closeModal()
+          renderAll()
+        } else if (action === 'request-delete') {
+          openModal({ type: 'delete', taskId })
+        } else if (action === 'confirm-delete') {
+          const task = getTaskById(taskId)
+          state.tasks = state.tasks.filter(t => t.id !== taskId)
+          if (state.selectedTaskId === taskId) {
+            state.view = 'tasks'
+            state.selectedTaskId = null
+          }
+          closeModal()
+          showToast(`已清理任务记录及临时目录：${task ? task.title : ''}`, 'neutral')
+          renderAll()
+        } else if (action === 'sim-advance') {
+          advanceTaskStage(taskId)
+        } else if (action === 'sim-fail-translate') {
+          simulateTranslationFail(taskId)
+        } else if (action === 'resume-task') {
+          resumeTaskTranslation(taskId)
+        } else if (action === 'download-srt') {
+          const task = getTaskById(taskId)
+          if (task) downloadPureChineseSrt(task)
+        } else if (action === 'save-to-movie-dir') {
+          const task = getTaskById(taskId)
+          if (!task) return
+          if (task.outputPath) {
+            openModal({ type: 'overwrite-srt', taskId })
+          } else {
+            task.outputPath = deriveSrtOutputPath(task.sourcePath)
+            task.subtitleNeedsOverwriteSave = false
+            showToast(`已保存纯中文字幕至：${task.outputPath}`, 'success')
+            renderAll()
+          }
+        } else if (action === 'confirm-overwrite-srt') {
+          const task = getTaskById(taskId)
+          if (task) {
+            task.outputPath = deriveSrtOutputPath(task.sourcePath)
+            task.subtitleNeedsOverwriteSave = false
+            task.updatedAt = '2026-12-11 17:13'
+            showToast(`已覆盖保存至：${task.outputPath}`, 'success')
+          }
+          closeModal()
+          renderAll()
+        } else if (action === 'open-retranslate') {
+          state.retranslateDraft = null
+          openModal({ type: 'retranslate', taskId })
+        } else if (action === 'confirm-retranslate') {
+          triggerRetranslate(taskId)
+        } else if (action === 'close-modal') {
+          closeModal()
+        }
+      })
+
+      document.addEventListener('input', e => {
+        const el = e.target
+        if (el.hasAttribute('data-glossary-scope')) {
+          const scope = el.getAttribute('data-glossary-scope')
+          const idx = Number(el.getAttribute('data-glossary-idx'))
+          const field = el.getAttribute('data-glossary-field')
+          if (scope === 'create' && state.createContext.glossary[idx]) {
+            state.createContext.glossary[idx][field] = el.value
+          } else if (scope === 'retranslate' && state.retranslateDraft && state.retranslateDraft.glossary[idx]) {
+            state.retranslateDraft.glossary[idx][field] = el.value
+          }
+        } else if (el.id === 'retransTitleInput' && state.retranslateDraft) {
+          state.retranslateDraft.title = el.value
+        } else if (el.id === 'retransSynopsisInput' && state.retranslateDraft) {
+          state.retranslateDraft.synopsis = el.value
+        }
+      })
+
+      /* ---------------- Initial Render ---------------- */
+      renderAll()
+    })()
+  </script>
+</body>
+</html>

@@ -1,0 +1,4 @@
+{
+  "python.analysis.extraPaths": ["./apps/worker"],
+  "python.analysis.autoImportCompletions": true
+}

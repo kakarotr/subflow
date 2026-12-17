@@ -1,0 +1,1171 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "SubFlow Local API",
+    "version": "0.1.0",
+    "description": "Incremental OpenAPI specification for SubFlow Node Server and Python Worker endpoints."
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:3001",
+      "description": "Node Server"
+    },
+    {
+      "url": "http://127.0.0.1:8001",
+      "description": "Python Worker"
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": ["Server"],
+        "summary": "Check server database and worker connectivity",
+        "responses": {
+          "200": {
+            "description": "Server health envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks": {
+      "get": {
+        "tags": ["Server"],
+        "summary": "List subtitle tasks ordered by creation time descending",
+        "responses": {
+          "200": {
+            "description": "Task list envelope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskListApiResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": ["Server"],
+        "summary": "Create and start a subtitle generation task (single-task mutex enforced)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaskInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Task created and dispatched to worker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskApiResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another task is already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Failed to dispatch task to worker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/events": {
+      "get": {
+        "tags": ["Server"],
+        "summary": "Subscribe to real-time task progress and terminal events over SSE",
+        "responses": {
+          "200": {
+            "description": "Server-Sent Events stream emitting task.progress, task.completed, task.failed, and task.cancelled events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}/cancel": {
+      "post": {
+        "tags": ["Server"],
+        "summary": "Cancel the currently running task and forward cancellation to the worker",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancellation dispatched or task finalized as cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskApiResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Task not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Task is not actively running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Failed to forward cancel request to worker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tasks/{id}": {
+      "delete": {
+        "tags": ["Server"],
+        "summary": "Delete a non-running task, cascade-delete its subtitle segments, and clean up local task artifacts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Task deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteTaskApiResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Task not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Task is currently running and must be cancelled first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/internal/tasks/{id}/progress": {
+      "post": {
+        "tags": ["Server Internal"],
+        "summary": "Receive stage progress or terminal status callback from the worker",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskProgressCallbackInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated task record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskApiResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid callback payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Task not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/internal/tasks/{id}/transcript": {
+      "put": {
+        "tags": ["Server Internal"],
+        "summary": "Replace all Transcript subtitle segments for a task in a single transaction",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveTranscriptInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transcript segments persisted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaveTranscriptApiResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid segments payload",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Task not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/browse": {
+      "get": {
+        "tags": ["Server"],
+        "summary": "Browse subdirectories and video files under the configured MEDIA_ROOT_DIR",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Directory entries under MEDIA_ROOT_DIR",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaBrowseApiResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "MEDIA_ROOT_DIR not configured, invalid path, or path traversal rejected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/media/probe": {
+      "post": {
+        "tags": ["Server"],
+        "summary": "Verify a local video file exists and proxy ffprobe audio track inspection to the worker",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeMediaInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Audio tracks and recommended track index",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaProbeApiResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid file path or path is not a regular file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Local video file not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Worker probe request failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorApiResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": ["Worker"],
+        "summary": "Check worker runtime diagnostics",
+        "responses": {
+          "200": {
+            "description": "Worker diagnostic status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerHealth"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks": {
+      "post": {
+        "tags": ["Worker"],
+        "summary": "Accept and enqueue a subtitle generation Task on the worker",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTaskRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Task accepted for background execution",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateTaskAccepted"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tasks/{task_id}/cancel": {
+      "post": {
+        "tags": ["Worker"],
+        "summary": "Signal cancellation for a running Task on the worker",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancellation signal result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerCancelTaskResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/probe": {
+      "post": {
+        "tags": ["Worker"],
+        "summary": "Probe all Audio Tracks of a local video file via ffprobe and compute the recommended default track",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeMediaInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Probed Audio Track metadata and Italian-preferred recommended track index",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaProbeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid or empty sourcePath",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Local video file not found or not a regular file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation failed or ffprobe failed to parse the media container",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "ffprobe executable is not available in PATH",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "ffprobe execution timed out",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkerErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ServiceConnectionStatus": {
+        "type": "string",
+        "enum": ["connected", "disconnected"]
+      },
+      "HealthStatus": {
+        "type": "object",
+        "required": ["db", "workerUrl", "worker"],
+        "properties": {
+          "db": {
+            "$ref": "#/components/schemas/ServiceConnectionStatus"
+          },
+          "workerUrl": {
+            "type": "string"
+          },
+          "worker": {
+            "$ref": "#/components/schemas/ServiceConnectionStatus"
+          }
+        }
+      },
+      "HealthApiResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/HealthStatus"
+          }
+        }
+      },
+      "ErrorApiResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "null"
+          }
+        }
+      },
+      "TaskStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "extracting",
+          "transcribing",
+          "translating",
+          "completed",
+          "failed",
+          "cancelled"
+        ]
+      },
+      "AudioTrack": {
+        "type": "object",
+        "required": ["index", "codec", "language", "title", "channels", "isDefault"],
+        "properties": {
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "codec": {
+            "type": "string"
+          },
+          "language": {
+            "type": ["string", "null"]
+          },
+          "title": {
+            "type": ["string", "null"]
+          },
+          "channels": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          },
+          "isDefault": {
+            "type": "boolean"
+          }
+        }
+      },
+      "MovieGlossaryEntry": {
+        "type": "object",
+        "required": ["source", "target"],
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      },
+      "MovieContext": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "synopsis": {
+            "type": "string"
+          },
+          "glossary": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MovieGlossaryEntry"
+            }
+          }
+        }
+      },
+      "SubtitleSegment": {
+        "type": "object",
+        "required": ["seq", "startMs", "endMs", "sourceText"],
+        "properties": {
+          "seq": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "startMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "endMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sourceText": {
+            "type": "string"
+          },
+          "translatedText": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "CreateTaskInput": {
+        "type": "object",
+        "required": ["sourcePath"],
+        "properties": {
+          "sourcePath": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "audioTrackIndex": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "audioTrackMeta": {
+            "$ref": "#/components/schemas/AudioTrack"
+          },
+          "enableVocalSeparation": {
+            "type": "boolean"
+          },
+          "autoSaveSubtitle": {
+            "type": "boolean"
+          },
+          "movieContext": {
+            "$ref": "#/components/schemas/MovieContext"
+          }
+        }
+      },
+      "TaskProgressCallbackInput": {
+        "type": "object",
+        "required": ["status", "progress"],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "progress": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "stageMessage": {
+            "type": ["string", "null"]
+          },
+          "outputPath": {
+            "type": ["string", "null"]
+          },
+          "errorMessage": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "SaveTranscriptInput": {
+        "type": "object",
+        "required": ["segments"],
+        "properties": {
+          "segments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubtitleSegment"
+            }
+          }
+        }
+      },
+      "SaveTranscriptApiResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "type": "object",
+            "required": ["count"],
+            "properties": {
+              "count": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "TaskRecord": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "sourcePath",
+          "outputPath",
+          "status",
+          "isActive",
+          "progress",
+          "stageMessage",
+          "audioTrackIndex",
+          "audioTrackMeta",
+          "enableVocalSeparation",
+          "autoSaveSubtitle",
+          "movieContext",
+          "errorMessage",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "sourcePath": {
+            "type": "string"
+          },
+          "outputPath": {
+            "type": ["string", "null"]
+          },
+          "status": {
+            "$ref": "#/components/schemas/TaskStatus"
+          },
+          "isActive": {
+            "type": "boolean",
+            "description": "Whether this task currently holds the in-memory active execution lock on the server"
+          },
+          "progress": {
+            "type": "integer"
+          },
+          "stageMessage": {
+            "type": ["string", "null"]
+          },
+          "audioTrackIndex": {
+            "type": ["integer", "null"]
+          },
+          "audioTrackMeta": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AudioTrack"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enableVocalSeparation": {
+            "type": "boolean"
+          },
+          "autoSaveSubtitle": {
+            "type": "boolean"
+          },
+          "movieContext": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MovieContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "errorMessage": {
+            "type": ["string", "null"]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TaskApiResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/TaskRecord"
+          }
+        }
+      },
+      "TaskListApiResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskRecord"
+            }
+          }
+        }
+      },
+      "WorkerHealth": {
+        "type": "object",
+        "required": [
+          "status",
+          "asrProvider",
+          "asrModel",
+          "ffmpegAvailable",
+          "cudaAvailable",
+          "python",
+          "dataDir"
+        ],
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "asrProvider": {
+            "type": "string"
+          },
+          "asrModel": {
+            "type": "string"
+          },
+          "ffmpegAvailable": {
+            "type": "boolean"
+          },
+          "cudaAvailable": {
+            "type": "boolean"
+          },
+          "python": {
+            "type": "string"
+          },
+          "dataDir": {
+            "type": "string"
+          }
+        }
+      },
+      "CreateTaskRequest": {
+        "type": "object",
+        "required": ["taskId", "sourcePath"],
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "sourcePath": {
+            "type": "string"
+          },
+          "audioTrackIndex": {
+            "type": ["integer", "null"],
+            "minimum": 0
+          }
+        }
+      },
+      "ProbeMediaInput": {
+        "type": "object",
+        "required": ["sourcePath"],
+        "properties": {
+          "sourcePath": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "MediaEntry": {
+        "type": "object",
+        "required": ["name", "path", "kind"],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["directory", "video"]
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "MediaBrowseResult": {
+        "type": "object",
+        "required": ["rootPath", "currentPath", "parentPath", "entries"],
+        "properties": {
+          "rootPath": {
+            "type": "string"
+          },
+          "currentPath": {
+            "type": "string"
+          },
+          "parentPath": {
+            "type": ["string", "null"]
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MediaEntry"
+            }
+          }
+        }
+      },
+      "MediaBrowseApiResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MediaBrowseResult"
+          }
+        }
+      },
+      "MediaProbeResult": {
+        "type": "object",
+        "required": ["sourcePath", "tracks", "recommendedTrackIndex"],
+        "properties": {
+          "sourcePath": {
+            "type": "string"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AudioTrack"
+            }
+          },
+          "recommendedTrackIndex": {
+            "type": ["integer", "null"],
+            "minimum": 0
+          }
+        }
+      },
+      "MediaProbeApiResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MediaProbeResult"
+          }
+        }
+      },
+      "CreateTaskAccepted": {
+        "type": "object",
+        "required": ["accepted", "taskId"],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        }
+      },
+      "DeleteTaskResult": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "DeleteTaskApiResponse": {
+        "type": "object",
+        "required": ["code", "message", "data"],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 200
+          },
+          "message": {
+            "type": "string",
+            "example": "ok"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DeleteTaskResult"
+          }
+        }
+      },
+      "WorkerCancelTaskResult": {
+        "type": "object",
+        "required": ["taskId", "cancelled"],
+        "properties": {
+          "taskId": {
+            "type": "string"
+          },
+          "cancelled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "WorkerErrorResponse": {
+        "type": "object",
+        "required": ["detail"],
+        "properties": {
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

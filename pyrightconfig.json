@@ -1,0 +1,11 @@
+{
+  "include": ["apps/worker"],
+  "venvPath": "apps/worker",
+  "venv": ".venv",
+  "executionEnvironments": [
+    {
+      "root": "apps/worker",
+      "extraPaths": ["apps/worker"]
+    }
+  ]
+}

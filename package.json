@@ -1,0 +1,24 @@
+{
+  "name": "subflow",
+  "private": true,
+  "scripts": {
+    "dev": "turbo run dev",
+    "dev:app": "turbo run dev --filter=@subflow/shared --filter=@subflow/web --filter=@subflow/server",
+    "dev:web": "pnpm --filter @subflow/web dev",
+    "dev:server": "pnpm --filter @subflow/server dev",
+    "dev:worker": "pnpm --filter @subflow/worker dev",
+    "build": "turbo run build",
+    "start": "turbo run start",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "format": "pnpm -r --if-present format",
+    "format:check": "pnpm -r --if-present format:check",
+    "bootstrap": "pnpm install && pnpm --filter @subflow/worker sync",
+    "subflow": "uv run --project apps/worker subflow"
+  },
+  "packageManager": "pnpm@11.7.0",
+  "devDependencies": {
+    "turbo": "^2.11.14"
+  }
+}

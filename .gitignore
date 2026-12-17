@@ -1,0 +1,33 @@
+# Dependencies
+node_modules/
+.venv/
+
+# Build & Cache
+dist/
+.turbo/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Local runtime data (SQLite, temp audio, generated subtitles)
+data/
+*.db
+*.db-shm
+*.db-wal
+
+# Logs
+*.log
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
