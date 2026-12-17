@@ -1,0 +1,15 @@
+{
+  "name": "@subflow/worker",
+  "private": true,
+  "scripts": {
+    "sync": "uv sync",
+    "cli": "uv run subflow",
+    "sync:gpu": "uv sync --extra local-gpu",
+    "dev": "uv run python -m app.main --reload",
+    "start": "uv run python -m app.main",
+    "lint": "uv run ruff check .",
+    "format": "uv run ruff format .",
+    "format:check": "uv run ruff format --check .",
+    "test": "uv run pytest"
+  }
+}
