@@ -1,0 +1,92 @@
+@import 'tailwindcss';
+@import '@heroui/styles';
+
+:root,
+:host {
+  /* HeroUI 组件默认使用 radius * 3（Button/Card）与 radius * 2（Chip），设为 2px 对应 6px / 4px 圆角 */
+  --radius: 0.125rem;
+}
+
+.radio__control,
+.radio__indicator:empty::before {
+  border-radius: 9999px;
+}
+
+.button--danger-outline {
+  @apply border border-danger/35;
+  --button-bg: color-mix(in srgb, var(--danger) 8%, transparent);
+  --button-bg-hover: color-mix(in srgb, var(--danger) 15%, transparent);
+  --button-bg-pressed: color-mix(in srgb, var(--danger) 20%, transparent);
+  --button-fg: var(--danger);
+}
+
+/* 使用原型浅色色板覆盖 HeroUI 默认主题变量 */
+:root,
+.light,
+.default,
+[data-theme='light'],
+[data-theme='default'],
+:host(.light),
+:host(.default),
+:host([data-theme='light']),
+:host([data-theme='default']) {
+  --background: #ffffff;
+  --foreground: #18181b;
+  --surface: #ffffff;
+  --surface-secondary: #fafafa;
+  --surface-tertiary: #f4f4f5;
+  --overlay: #ffffff;
+  --muted: #71717a;
+  --default: #f4f4f5;
+  --default-foreground: #18181b;
+  --field-background: #ffffff;
+  --field-foreground: #18181b;
+  --field-placeholder: #a1a1aa;
+  --field-border: #e4e4e7;
+  --accent: #006fee;
+  --accent-foreground: #ffffff;
+  --success: #17c964;
+  --success-foreground: #18181b;
+  --warning: #d97706;
+  --warning-foreground: #18181b;
+  --danger: #dc2626;
+  --danger-foreground: #ffffff;
+  --segment: #ffffff;
+  --segment-foreground: #18181b;
+  --border: #e4e4e7;
+  --separator: #e4e4e7;
+  --link: #006fee;
+}
+
+/* 使用原型深色色板覆盖 HeroUI 深色主题变量 */
+.dark,
+[data-theme='dark'],
+:host(.dark),
+:host([data-theme='dark']) {
+  --background: #09090b;
+  --foreground: #f4f4f5;
+  --surface: #18181b;
+  --surface-secondary: #121215;
+  --surface-tertiary: #111114;
+  --overlay: #18181b;
+  --muted: #a1a1aa;
+  --default: #27272a;
+  --default-foreground: #f4f4f5;
+  --field-background: #09090b;
+  --field-foreground: #f4f4f5;
+  --field-placeholder: #71717a;
+  --field-border: #27272a;
+  --accent: #3b82f6;
+  --accent-foreground: #ffffff;
+  --success: #22c55e;
+  --success-foreground: #09090b;
+  --warning: #f59e0b;
+  --warning-foreground: #09090b;
+  --danger: #ef4444;
+  --danger-foreground: #ffffff;
+  --segment: #18181b;
+  --segment-foreground: #f4f4f5;
+  --border: #27272a;
+  --separator: #27272a;
+  --link: #60a5fa;
+}
