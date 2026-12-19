@@ -8,6 +8,7 @@ from rich.table import Table
 
 from app.asr.base import ASRProvider
 from app.asr.factory import create_asr_provider
+from app.cli.context import MovieContextError, load_movie_context
 from app.cli.sink import (
     SIGINT_EXIT_CODE,
     STAGE_LABELS,
@@ -31,6 +32,7 @@ from app.pipeline.audio import (
 )
 from app.pipeline.cancellation import TaskCancellationToken
 from app.pipeline.runner import run_subtitle_pipeline
+from app.pipeline.translator import OpenAISubtitleTranslator, SubtitleTranslator
 from app.schemas import AudioTrack, CliTaskState, CreateTaskRequest
 
 app = typer.Typer(
@@ -52,6 +54,11 @@ def get_audio_extractor() -> AudioExtractor:
 def get_asr_provider(provider_name: str | None = None) -> ASRProvider:
     """按配置或命令行参数创建 ASRProvider，供测试替换。"""
     return create_asr_provider(provider_name)
+
+
+def get_translator() -> SubtitleTranslator:
+    """按默认 LLM 配置创建意→中分批翻译器，供测试在最外边界替换。"""
+    return OpenAISubtitleTranslator()
 
 
 def get_tasks_base_dir() -> Path:
@@ -164,32 +171,31 @@ def run(
         Path | None,
         typer.Option("-o", "--output", help="自定义输出字幕路径"),
     ] = None,
+    context: Annotated[
+        Path | None,
+        typer.Option("--context", help="影片上下文文件路径（支持 .json / .txt / .md）"),
+    ] = None,
+    title: Annotated[
+        str | None,
+        typer.Option("--title", help="显式指定或覆盖影片片名"),
+    ] = None,
     force: Annotated[
         bool,
         typer.Option("--force", help="允许覆盖已有目标字幕或本地 Transcript"),
     ] = False,
 ) -> None:
-    """针对本地电影执行音轨准备与语音识别，并将进度与 Transcript 持久化到本地"""
+    """针对本地电影执行音轨提取、语音识别、意→中分批翻译并导出纯中文 .srt 字幕"""
     source_path = video.expanduser().resolve()
     console = get_console()
     err_console = get_console(stderr=True)
 
-    # 1. Fail-fast：先校验源文件、目标字幕路径与本地已有 Transcript 保护
+    # 1. Fail-fast：先校验源文件、本地已有 Transcript 保护、目标字幕路径与影片上下文
     if not source_path.exists():
         err_console.print(f"[red]视频文件不存在：{source_path}[/red]")
         raise typer.Exit(code=1)
 
     if not source_path.is_file():
         err_console.print(f"[red]指定路径不是有效文件：{source_path}[/red]")
-        raise typer.Exit(code=1)
-
-    output_path = (
-        output.expanduser().resolve()
-        if output is not None
-        else source_path.with_name(f"{source_path.stem}.zh.srt")
-    )
-    if output_path.exists() and not force:
-        err_console.print(f"[red]目标字幕已存在：{output_path}（如需覆盖请显式传入 --force）[/red]")
         raise typer.Exit(code=1)
 
     paths = resolve_task_paths(source_path, base_dir=get_tasks_base_dir())
@@ -203,7 +209,22 @@ def run(
         )
         raise typer.Exit(code=1)
 
-    # 2. 解析有效配置，非 local 模式自动跳过人声分离并给出提示
+    output_path = (
+        output.expanduser().resolve()
+        if output is not None
+        else source_path.with_name(f"{source_path.stem}.zh.srt")
+    )
+    if output_path.exists() and not force:
+        err_console.print(f"[red]目标字幕已存在：{output_path}（如需覆盖请显式传入 --force）[/red]")
+        raise typer.Exit(code=1)
+
+    try:
+        movie_context = load_movie_context(context, title=title)
+    except MovieContextError as exc:
+        err_console.print(f"[red]上下文加载失败：{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    # 2. 解析有效配置，初始化 ASR 引擎与 LLM 翻译器；非 local 模式自动跳过人声分离
     active_provider = provider or settings.asr_provider
     enable_vs = settings.enable_vocal_separation if vocal_separation is None else vocal_separation
     if active_provider != "local" and enable_vs:
@@ -213,6 +234,12 @@ def run(
         asr_provider = get_asr_provider(active_provider)
     except (NotImplementedError, ValueError) as exc:
         err_console.print(f"[red]初始化 ASR 引擎失败: {exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    try:
+        translator = get_translator()
+    except ValueError as exc:
+        err_console.print(f"[red]初始化翻译模型失败: {exc}[/red]")
         raise typer.Exit(code=1) from exc
 
     # 3. 探测音轨并确定目标 Audio Track
@@ -244,12 +271,18 @@ def run(
         shutil.rmtree(paths.tmp_dir, ignore_errors=True)
 
     task_id = paths.task_dir.name
+    effective_title = (
+        movie_context.title
+        if movie_context is not None and movie_context.title
+        else source_path.stem
+    )
     state = CliTaskState(
         task_id=task_id,
-        title=source_path.stem,
+        title=effective_title,
         source_path=str(source_path),
         output_path=str(output_path),
         audio_track=selected_track,
+        movie_context=movie_context,
     )
     request = CreateTaskRequest(
         task_id=task_id,
@@ -271,6 +304,9 @@ def run(
                 cancel_token=token,
                 work_dir=paths.tmp_dir,
                 audio_extractor=audio_extractor,
+                translator=translator,
+                movie_context=movie_context,
+                output_path=output_path,
             )
     except KeyboardInterrupt as exc:
         err_console.print("[yellow]任务已强制中断。[/yellow]")
@@ -287,5 +323,5 @@ def run(
         raise typer.Exit(code=1)
 
     console.print(
-        f"[green]任务完成[/green]，已保存 {len(state.segments)} 条转录分句至：{paths.state_path}"
+        f"[green]任务完成[/green]，已导出纯中文字幕至：{output_path}（状态文件：{paths.state_path}）"
     )

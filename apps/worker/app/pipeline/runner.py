@@ -17,7 +17,9 @@ from app.pipeline.cancellation import (
 )
 from app.pipeline.segmentation import split_long_segments
 from app.pipeline.sink import PipelineSink
-from app.schemas import CreateTaskRequest, TaskProgressPayload, TaskStatus
+from app.pipeline.subtitle import export_chinese_srt
+from app.pipeline.translator import DEFAULT_BATCH_SIZE, SubtitleTranslator, translate_segments
+from app.schemas import CreateTaskRequest, MovieContext, TaskProgressPayload, TaskStatus
 
 logger = logging.getLogger(__name__)
 
@@ -30,12 +32,17 @@ def run_subtitle_pipeline(
     cancellation_registry: TaskCancellationRegistry | None = None,
     work_dir: Path | None = None,
     audio_extractor: AudioExtractor | None = None,
+    translator: SubtitleTranslator | None = None,
+    movie_context: MovieContext | None = None,
+    output_path: Path | None = None,
+    batch_size: int = DEFAULT_BATCH_SIZE,
 ) -> None:
     """
-    执行字幕生成流水线并通过 PipelineSink 上报进度与原始转录分句：
+    执行字幕生成流水线并通过 PipelineSink 上报进度与产物：
     1. audio.py: 按需调用 ffmpeg 提取 16kHz 单声道音轨
     2. asr/: 意大利语语音识别（mock / cloud / local）
     3. segmentation.py: 统一长句切分并在落盘 Transcript 后自动清理临时音频
+    4. translator.py / subtitle.py: 可选执行分批意→中翻译与纯中文 .srt 导出
     """
     logger.info("Received subtitle task: task_id=%s, source=%s", task.task_id, task.source_path)
 
@@ -134,8 +141,37 @@ def run_subtitle_pipeline(
         if active_work_dir is not None and active_work_dir.exists():
             shutil.rmtree(active_work_dir, ignore_errors=True)
 
+        # 阶段 4（可选）：仅传入 translator 时执行翻译与导出，保持 HTTP 回调零回归
+        completed_output: str | None = None
+        if translator is not None:
+            token.check_cancelled()
+            report("translating", 82, f"正在翻译中文字幕（0/{len(segments)}）")
+            save_translations_fn = getattr(active_sink, "save_translations", None)
+
+            def _on_batch_translated(batch_map: dict[int, str], done: int, total: int) -> None:
+                if callable(save_translations_fn):
+                    save_translations_fn(task.task_id, batch_map)
+                ratio = done / total if total > 0 else 1.0
+                mapped = 82 + round(ratio * 13)
+                report("translating", mapped, f"正在翻译中文字幕（{done}/{total}）")
+
+            translated_segments = translate_segments(
+                segments,
+                translator,
+                movie_context=movie_context,
+                batch_size=batch_size,
+                cancel_token=token,
+                on_batch_translated=_on_batch_translated,
+            )
+
+            if output_path is not None:
+                token.check_cancelled()
+                report("translating", 98, "正在导出纯中文 SRT 字幕")
+                exported_path = export_chinese_srt(translated_segments, output_path)
+                completed_output = str(exported_path)
+
         token.check_cancelled()
-        report("completed", 100, "任务已完成")
+        report("completed", 100, "任务已完成", output_path=completed_output)
     except TaskCancelledError:
         logger.info("Subtitle pipeline cancelled for task_id=%s", task.task_id)
         try:

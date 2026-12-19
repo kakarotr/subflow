@@ -107,6 +107,13 @@ class CliPipelineSink:
         self.state.segments = list(segments)
         save_task_state(self.state_path, self.state)
 
+    def save_translations(self, task_id: str, translations: dict[int, str]) -> None:
+        """将单批中文译文按 seq 合并写入内存状态并原子落盘到本地 JSON。"""
+        for segment in self.state.segments:
+            if segment.seq in translations:
+                segment.translated_text = translations[segment.seq]
+        save_task_state(self.state_path, self.state)
+
 
 @contextmanager
 def sigint_cancellation(

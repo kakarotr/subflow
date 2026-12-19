@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 TaskStatus = Literal[
@@ -72,14 +72,37 @@ class SaveTranscriptPayload(CamelModel):
 
 
 class MovieGlossaryEntry(CamelModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+        str_strip_whitespace=True,
+        extra="forbid",
+    )
+
     source: str = Field(min_length=1)
     target: str = Field(min_length=1)
 
 
 class MovieContext(CamelModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        populate_by_name=True,
+        str_strip_whitespace=True,
+        extra="forbid",
+    )
+
     title: str | None = None
     synopsis: str | None = None
     glossary: list[MovieGlossaryEntry] | None = None
+
+    @field_validator("title", "synopsis", mode="before")
+    @classmethod
+    def _empty_str_to_none(cls, value: object) -> object:
+        """将纯空白字符串规范化为 None，避免空背景字段污染提示词。"""
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
 
 
 class CliTaskState(CamelModel):

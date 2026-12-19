@@ -20,10 +20,23 @@ from app.cli.sink import SIGINT_EXIT_CODE
 from app.cli.state import load_task_state, resolve_task_paths
 from app.pipeline import audio as audio_module
 from app.pipeline.audio import MediaFileNotFoundError, MediaProbeError
-from app.schemas import SubtitleSegment
+from app.schemas import MovieContext, SubtitleSegment
 
 runner = CliRunner()
 WIDE_ENV = {"COLUMNS": "360"}
+
+
+class StubSubtitleTranslator:
+    """返回确定性纯中文译文的默认测试翻译器替身。"""
+
+    def translate_batch(
+        self,
+        batch: list[SubtitleSegment],
+        *,
+        movie_context: MovieContext | None = None,
+        previous_translations: list[SubtitleSegment] | None = None,
+    ) -> dict[int, str]:
+        return {seg.seq: f"中文译文第{seg.seq}句。" for seg in batch}
 
 
 def _fake_multitrack_ffprobe(_source_path: Path) -> dict[str, Any]:
@@ -57,9 +70,10 @@ def _create_dummy_video(tmp_path: Path, name: str = "la-grande-bellezza.mkv") ->
 
 @pytest.fixture
 def isolated_cli_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """将 CLI 本地状态目录隔离到测试临时目录，避免污染真实 data 目录。"""
+    """将 CLI 本地状态目录隔离到测试临时目录，并注入默认翻译器替身避免真实网络请求。"""
     base_dir = tmp_path / "cli-tasks"
     monkeypatch.setattr(cli_main, "get_tasks_base_dir", lambda: base_dir)
+    monkeypatch.setattr(cli_main, "get_translator", lambda: StubSubtitleTranslator())
     return base_dir
 
 
@@ -405,7 +419,7 @@ def test_list_displays_saved_tasks_summary_and_state_path(
     assert "cinema-paradiso" in list_result.output
     assert str(video.resolve()) in list_result.output
     assert "已完成 (100%)" in list_result.output
-    assert "0/2" in list_result.output
+    assert "2/2" in list_result.output
     assert str(paths.state_path) in list_result.output
 
 
@@ -634,3 +648,326 @@ def test_run_extraction_sigint_cancels_subprocess_and_retains_tmp_dir(
     assert state is not None
     assert state.status == "cancelled"
     assert (paths.tmp_dir / "audio.wav").is_file()
+
+
+def test_run_parses_json_and_text_context_and_title_override(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 --context（.json/.txt/.md）解析、--title 覆盖以及无上下文默认运行。"""
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+    seen_contexts: list[MovieContext | None] = []
+
+    class RecordingTranslator(StubSubtitleTranslator):
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            seen_contexts.append(movie_context)
+            return super().translate_batch(
+                batch,
+                movie_context=movie_context,
+                previous_translations=previous_translations,
+            )
+
+    monkeypatch.setattr(cli_main, "get_translator", lambda: RecordingTranslator())
+
+    # 1. 结构化 .json + --title 覆盖片名
+    video_json = _create_dummy_video(tmp_path, "json-film.mkv")
+    ctx_json = tmp_path / "movie.json"
+    ctx_json.write_text(
+        '{"title": "旧片名", "synopsis": "罗马电影故事", '
+        '"glossary": [{"source": "Roma", "target": "罗马"}]}',
+        encoding="utf-8",
+    )
+    res_json = runner.invoke(
+        cli_main.app,
+        [
+            "run",
+            str(video_json),
+            "--provider",
+            "mock",
+            "--context",
+            str(ctx_json),
+            "--title",
+            "新片名",
+        ],
+        env=WIDE_ENV,
+    )
+    assert res_json.exit_code == 0
+    state_json = load_task_state(
+        resolve_task_paths(video_json, base_dir=isolated_cli_dir).state_path
+    )
+    assert state_json is not None
+    assert state_json.title == "新片名"
+    assert state_json.movie_context is not None
+    assert state_json.movie_context.title == "新片名"
+    assert state_json.movie_context.synopsis == "罗马电影故事"
+    assert state_json.movie_context.glossary is not None
+    assert state_json.movie_context.glossary[0].target == "罗马"
+    assert video_json.with_name("json-film.zh.srt").is_file()
+
+    # 2. 纯文本 .md 作为 synopsis
+    video_md = _create_dummy_video(tmp_path, "md-film.mkv")
+    ctx_md = tmp_path / "notes.md"
+    ctx_md.write_text("战后意大利家庭温情故事。", encoding="utf-8")
+    res_md = runner.invoke(
+        cli_main.app,
+        ["run", str(video_md), "--provider", "mock", "--context", str(ctx_md)],
+        env=WIDE_ENV,
+    )
+    assert res_md.exit_code == 0
+    state_md = load_task_state(resolve_task_paths(video_md, base_dir=isolated_cli_dir).state_path)
+    assert state_md is not None
+    assert state_md.movie_context == MovieContext(synopsis="战后意大利家庭温情故事。")
+
+    # 3. 非法 .json 上下文在探测/ASR/翻译前快速失败
+    video_bad = _create_dummy_video(tmp_path, "bad-film.mkv")
+    bad_ctx = tmp_path / "bad.json"
+    bad_ctx.write_text("{broken", encoding="utf-8")
+    probe_called = False
+
+    def spy_probe(source_path: Path) -> dict[str, Any]:
+        nonlocal probe_called
+        probe_called = True
+        return _fake_multitrack_ffprobe(source_path)
+
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: spy_probe)
+    res_bad = runner.invoke(
+        cli_main.app,
+        ["run", str(video_bad), "--provider", "mock", "--context", str(bad_ctx)],
+        env=WIDE_ENV,
+    )
+    assert res_bad.exit_code == 1
+    assert "上下文" in res_bad.output
+    assert not probe_called
+    assert len(seen_contexts) == 2
+
+
+def test_run_translates_in_batches_exports_wrapped_chinese_srt_and_respects_sliding_window(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 45 条分句按批翻译、携带前 5 条滑动上下文并导出断行纯中文 UTF-8 .srt。"""
+    video = _create_dummy_video(tmp_path, "la-dolce-vita.mkv")
+    custom_out = tmp_path / "subtitles" / "custom.zh.srt"
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    class ManySegmentsASR(ASRProvider):
+        def transcribe(self, audio_path: Path, language: str = "it") -> list[SubtitleSegment]:
+            return [
+                SubtitleSegment(
+                    seq=i,
+                    start_ms=(i - 1) * 1000,
+                    end_ms=i * 1000,
+                    source_text=f"Dialogo italiano numero {i}.",
+                )
+                for i in range(1, 46)
+            ]
+
+    seen_prev_seqs: list[list[int]] = []
+
+    class WindowRecordingTranslator:
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            seen_prev_seqs.append([seg.seq for seg in (previous_translations or [])])
+            return {
+                seg.seq: (
+                    "我们今天晚上必须出发去罗马车站，不然就会错过最后一班。"
+                    if seg.seq == 1
+                    else f"第{seg.seq}句中文。"
+                )
+                for seg in batch
+            }
+
+    monkeypatch.setattr(cli_main, "get_asr_provider", lambda _name=None: ManySegmentsASR())
+    monkeypatch.setattr(cli_main, "get_translator", lambda: WindowRecordingTranslator())
+
+    result = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "mock", "-o", str(custom_out)],
+        env=WIDE_ENV,
+    )
+
+    assert result.exit_code == 0
+    assert seen_prev_seqs == [[], [36, 37, 38, 39, 40]]
+    assert custom_out.is_file()
+    srt_text = custom_out.read_text(encoding="utf-8")
+    assert "Dialogo italiano" not in srt_text
+    assert "我们今天晚上必须出发去罗马车站，\n不然就会错过最后一班。" in srt_text
+    assert "45\n00:00:44,000 --> 00:00:45,000\n第45句中文。" in srt_text
+
+    state = load_task_state(resolve_task_paths(video, base_dir=isolated_cli_dir).state_path)
+    assert state is not None
+    assert state.status == "completed"
+    # state.json 保存未人为断行的自然中文译文
+    assert (
+        state.segments[0].translated_text
+        == "我们今天晚上必须出发去罗马车站，不然就会错过最后一班。"
+    )
+    assert all(seg.translated_text for seg in state.segments)
+
+
+def test_run_preserves_translated_batches_on_retry_exhaustion_and_sigint(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证重试耗尽或批次边界 SIGINT 时保留已落盘译文批次且不写出残缺 .srt。"""
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    class TwoBatchASR(ASRProvider):
+        def transcribe(self, audio_path: Path, language: str = "it") -> list[SubtitleSegment]:
+            return [
+                SubtitleSegment(
+                    seq=i,
+                    start_ms=(i - 1) * 1000,
+                    end_ms=i * 1000,
+                    source_text=f"Linea {i}.",
+                )
+                for i in range(1, 43)
+            ]
+
+    monkeypatch.setattr(cli_main, "get_asr_provider", lambda _name=None: TwoBatchASR())
+
+    # 1. 第 2 批连续失败（3 次重试耗尽）
+    video_fail = _create_dummy_video(tmp_path, "fail-batch.mkv")
+
+    class SecondBatchFailingTranslator:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            self.calls += 1
+            if self.calls == 1:
+                return {seg.seq: f"已译{seg.seq}" for seg in batch}
+            raise RuntimeError("llm quota exceeded")
+
+    failing_translator = SecondBatchFailingTranslator()
+    monkeypatch.setattr(cli_main, "get_translator", lambda: failing_translator)
+
+    res_fail = runner.invoke(
+        cli_main.app,
+        ["run", str(video_fail), "--provider", "mock"],
+        env=WIDE_ENV,
+    )
+    assert res_fail.exit_code == 1
+    assert failing_translator.calls == 5
+    assert not video_fail.with_name("fail-batch.zh.srt").exists()
+    state_fail = load_task_state(
+        resolve_task_paths(video_fail, base_dir=isolated_cli_dir).state_path
+    )
+    assert state_fail is not None
+    assert state_fail.status == "failed"
+    assert sum(1 for seg in state_fail.segments if seg.translated_text) == 40
+    assert state_fail.segments[40].translated_text is None
+
+    # 2. 第 2 批前收到 SIGINT 中断
+    video_cancel = _create_dummy_video(tmp_path, "cancel-batch.mkv")
+
+    class InterruptingTranslator:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            self.calls += 1
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(0.05)
+            return {seg.seq: f"中断前{seg.seq}" for seg in batch}
+
+    interrupting_translator = InterruptingTranslator()
+    monkeypatch.setattr(cli_main, "get_translator", lambda: interrupting_translator)
+
+    res_cancel = runner.invoke(
+        cli_main.app,
+        ["run", str(video_cancel), "--provider", "mock"],
+        env=WIDE_ENV,
+    )
+    assert res_cancel.exit_code == SIGINT_EXIT_CODE
+    assert interrupting_translator.calls == 1
+    assert not video_cancel.with_name("cancel-batch.zh.srt").exists()
+    state_cancel = load_task_state(
+        resolve_task_paths(video_cancel, base_dir=isolated_cli_dir).state_path
+    )
+    assert state_cancel is not None
+    assert state_cancel.status == "cancelled"
+    assert sum(1 for seg in state_cancel.segments if seg.translated_text) == 40
+    assert state_cancel.segments[40].translated_text is None
+
+
+def test_run_existing_srt_skips_asr_and_llm_until_forced(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证目标 .srt 已存在且未传 --force 时不调用 ASR 与 LLM，传 --force 后覆盖写出新字幕。"""
+    video = _create_dummy_video(tmp_path, "overwrite-check.mkv")
+    srt_path = video.with_name("overwrite-check.zh.srt")
+    srt_path.write_text("1\n00:00:00,000 --> 00:00:01,000\n旧字幕\n", encoding="utf-8")
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    asr_called = False
+    llm_called = False
+
+    class SpyASR(MockASRProvider):
+        def transcribe(self, audio_path: Path, language: str = "it") -> list[SubtitleSegment]:
+            nonlocal asr_called
+            asr_called = True
+            return super().transcribe(audio_path, language=language)
+
+    class SpyTranslator(StubSubtitleTranslator):
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            nonlocal llm_called
+            llm_called = True
+            return super().translate_batch(
+                batch,
+                movie_context=movie_context,
+                previous_translations=previous_translations,
+            )
+
+    monkeypatch.setattr(cli_main, "get_asr_provider", lambda _name=None: SpyASR())
+    monkeypatch.setattr(cli_main, "get_translator", lambda: SpyTranslator())
+
+    blocked = runner.invoke(cli_main.app, ["run", str(video), "--provider", "mock"], env=WIDE_ENV)
+    assert blocked.exit_code == 1
+    assert "目标字幕已存在" in blocked.output
+    assert not asr_called
+    assert not llm_called
+
+    forced = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "mock", "--force"],
+        env=WIDE_ENV,
+    )
+    assert forced.exit_code == 0
+    assert asr_called
+    assert llm_called
+    assert "中文译文第1句。" in srt_path.read_text(encoding="utf-8")
