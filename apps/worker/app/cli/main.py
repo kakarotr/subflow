@@ -1,3 +1,4 @@
+import inspect
 import shutil
 from pathlib import Path
 from typing import Annotated, Literal
@@ -8,6 +9,7 @@ from rich.table import Table
 
 from app.asr.base import ASRProvider
 from app.asr.factory import create_asr_provider
+from app.asr.local import LocalASRError
 from app.cli.context import MovieContextError, load_movie_context
 from app.cli.sink import (
     SIGINT_EXIT_CODE,
@@ -54,9 +56,16 @@ def get_audio_extractor() -> AudioExtractor:
     return extract_audio_track
 
 
-def get_asr_provider(provider_name: str | None = None) -> ASRProvider:
+def get_asr_provider(
+    provider_name: str | None = None,
+    *,
+    enable_vocal_separation: bool | None = None,
+) -> ASRProvider:
     """按配置或命令行参数创建 ASRProvider，供测试替换。"""
-    return create_asr_provider(provider_name)
+    return create_asr_provider(
+        provider_name,
+        enable_vocal_separation=enable_vocal_separation,
+    )
 
 
 def get_translator() -> SubtitleTranslator:
@@ -234,8 +243,13 @@ def run(
         console.print(f"[yellow]当前为 {active_provider} 模式, 已自动跳过人声分离[/yellow]")
 
     try:
-        asr_provider = get_asr_provider(active_provider)
-    except (NotImplementedError, ValueError) as exc:
+        # 仅在当前 get_asr_provider 实现支持关键字参数时透传，兼容既有测试替身签名
+        provider_params = inspect.signature(get_asr_provider).parameters
+        if "enable_vocal_separation" in provider_params:
+            asr_provider = get_asr_provider(active_provider, enable_vocal_separation=enable_vs)
+        else:
+            asr_provider = get_asr_provider(active_provider)
+    except (LocalASRError, NotImplementedError, ValueError) as exc:
         err_console.print(f"[red]初始化 ASR 引擎失败: {exc}[/red]")
         raise typer.Exit(code=1) from exc
 

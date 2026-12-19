@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     asr_provider: Literal["mock", "cloud", "local"] = "cloud"
     asr_model: str = "large-v3"
     asr_device: str = "cuda"
+    asr_compute_type: str = "float16"
     enable_vocal_separation: bool = True
 
     asr_cloud_base_url: str = "https://api.groq.com/openai/v1"

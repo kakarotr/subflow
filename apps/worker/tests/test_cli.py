@@ -1403,3 +1403,305 @@ def test_retranslate_sigint_preserves_completed_batch_and_resume_finishes_export
     assert "续翻42" in srt_text
     state_done = load_task_state(state_path)
     assert state_done is not None and state_done.status == "completed"
+
+
+def _patch_local_gpu_boundaries(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    transcribe_segments: list[dict[str, Any]],
+    aligned_segments: list[dict[str, Any]],
+    demucs_recorded: list[list[str]],
+    whisperx_loaded_paths: list[str],
+    whisperx_error: Exception | None = None,
+    demucs_cancel_sigint: bool = False,
+) -> None:
+    """在最外边界替换 Demucs 与 torch/whisperx，保持 CLI 与 LocalASRProvider 真实联动。"""
+    from app.asr import local as local_module
+
+    monkeypatch.setattr(
+        local_module.importlib.util,
+        "find_spec",
+        lambda name: object() if name == "demucs" else None,
+    )
+
+    real_popen = subprocess.Popen
+
+    def fake_popen(cmd: list[str], **kwargs: Any) -> Any:
+        demucs_recorded.append(list(cmd))
+        if demucs_cancel_sigint:
+
+            def send_sigint_soon() -> None:
+                time.sleep(0.1)
+                os.kill(os.getpid(), signal.SIGINT)
+
+            threading.Thread(target=send_sigint_soon, daemon=True).start()
+            return real_popen([sys.executable, "-c", "import time; time.sleep(30)"], **kwargs)
+
+        out_dir = Path(cmd[cmd.index("-o") + 1])
+        input_path = Path(cmd[-1])
+        vocals_path = out_dir / "htdemucs" / input_path.stem / "vocals.wav"
+        vocals_path.parent.mkdir(parents=True, exist_ok=True)
+        vocals_path.write_bytes(b"vocals-separated-wav")
+
+        class _DoneProcess:
+            returncode = 0
+
+            def __enter__(self) -> "_DoneProcess":
+                return self
+
+            def __exit__(self, *_exc: Any) -> None:
+                return None
+
+            def communicate(self) -> tuple[str, str]:
+                return "", ""
+
+            def poll(self) -> int:
+                return 0
+
+        return _DoneProcess()
+
+    monkeypatch.setattr(local_module.subprocess, "Popen", fake_popen)
+
+    fake_torch = SimpleNamespace(
+        cuda=SimpleNamespace(is_available=lambda: True, empty_cache=lambda: None)
+    )
+
+    class _FakeWhisperModel:
+        def transcribe(self, _audio: Any, *, language: str = "it") -> dict[str, Any]:
+            if whisperx_error is not None:
+                raise whisperx_error
+            return {"segments": transcribe_segments, "language": language}
+
+    def fake_load_audio(path: str) -> str:
+        whisperx_loaded_paths.append(path)
+        return path
+
+    fake_whisperx = SimpleNamespace(
+        load_audio=fake_load_audio,
+        load_model=lambda *_a, **_kw: _FakeWhisperModel(),
+        load_align_model=lambda **_kw: ("align-model", {"lang": "it"}),
+        align=lambda *_a, **_kw: {"segments": aligned_segments},
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    monkeypatch.setitem(sys.modules, "whisperx", fake_whisperx)
+
+
+def test_run_local_provider_with_vocal_separation_splits_exports_and_cleans_demucs(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 --provider local --vocal-separation 串联 Demucs、WhisperX、长句切分并清理分离大文件。"""
+    video = _create_dummy_video(tmp_path, "nuovo-cinema.mkv")
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    def fake_extractor(
+        _src: Path,
+        output_path: Path,
+        track_index: int | None = None,
+        cancel_token: Any = None,
+        on_progress: Any = None,
+    ) -> Path:
+        assert track_index == 2
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"raw-16k-wav")
+        return output_path
+
+    monkeypatch.setattr(cli_main, "get_audio_extractor", lambda: fake_extractor)
+
+    demucs_recorded: list[list[str]] = []
+    whisperx_loaded_paths: list[str] = []
+    _patch_local_gpu_boundaries(
+        monkeypatch,
+        transcribe_segments=[{"start": 0.0, "end": 10.0, "text": "Buonasera. Benvenuti a Roma."}],
+        aligned_segments=[
+            {
+                "start": 0.0,
+                "end": 10.0,
+                "text": "Buonasera. Benvenuti a Roma.",
+                "words": [
+                    {"word": "Buonasera.", "start": 0.0, "end": 2.0},
+                    {"word": "Benvenuti", "start": 4.0, "end": 5.5},
+                    {"word": "a", "start": 5.6, "end": 5.8},
+                    {"word": "Roma.", "start": 6.0, "end": 10.0},
+                ],
+            }
+        ],
+        demucs_recorded=demucs_recorded,
+        whisperx_loaded_paths=whisperx_loaded_paths,
+    )
+
+    result = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "local", "--vocal-separation"],
+        env=WIDE_ENV,
+    )
+
+    assert result.exit_code == 0
+    assert "已自动跳过人声分离" not in result.output
+    assert "Demucs" in result.output
+    assert "词级强制对齐" in result.output
+    assert len(demucs_recorded) == 1
+    assert len(whisperx_loaded_paths) == 1
+    assert whisperx_loaded_paths[0].endswith("demucs/htdemucs/audio/vocals.wav")
+
+    paths = resolve_task_paths(video, base_dir=isolated_cli_dir)
+    # Transcript 落盘后应自动删除临时音轨与 Demucs 分离目录
+    assert not paths.tmp_dir.exists()
+
+    state = load_task_state(paths.state_path)
+    assert state is not None
+    assert state.status == "completed"
+    # 超过 7s 的片段应基于词级时间戳与句末标点切分为 2 条
+    assert [seg.source_text for seg in state.segments] == ["Buonasera.", "Benvenuti a Roma."]
+    srt_path = video.with_name("nuovo-cinema.zh.srt")
+    assert srt_path.is_file()
+    srt_text = srt_path.read_text(encoding="utf-8")
+    assert "中文译文第1句。" in srt_text
+    assert "中文译文第2句。" in srt_text
+    assert "Buonasera" not in srt_text
+
+
+def test_run_local_provider_without_vocal_separation_skips_demucs(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 --provider local --no-vocal-separation 跳过 Demucs 直接识别提取音轨。"""
+    video = _create_dummy_video(tmp_path, "amarcord.mkv")
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    def fake_extractor(
+        _src: Path,
+        output_path: Path,
+        track_index: int | None = None,
+        cancel_token: Any = None,
+        on_progress: Any = None,
+    ) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"raw-16k-wav")
+        return output_path
+
+    monkeypatch.setattr(cli_main, "get_audio_extractor", lambda: fake_extractor)
+
+    demucs_recorded: list[list[str]] = []
+    whisperx_loaded_paths: list[str] = []
+    _patch_local_gpu_boundaries(
+        monkeypatch,
+        transcribe_segments=[{"start": 0.0, "end": 2.0, "text": "Ciao."}],
+        aligned_segments=[
+            {
+                "start": 0.0,
+                "end": 2.0,
+                "text": "Ciao.",
+                "words": [{"word": "Ciao.", "start": 0.1, "end": 1.8}],
+            }
+        ],
+        demucs_recorded=demucs_recorded,
+        whisperx_loaded_paths=whisperx_loaded_paths,
+    )
+
+    result = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "local", "--no-vocal-separation"],
+        env=WIDE_ENV,
+    )
+
+    assert result.exit_code == 0
+    assert demucs_recorded == []
+    assert len(whisperx_loaded_paths) == 1
+    assert whisperx_loaded_paths[0].endswith("audio.wav")
+    paths = resolve_task_paths(video, base_dir=isolated_cli_dir)
+    assert not paths.tmp_dir.exists()
+
+
+def test_run_local_provider_retains_demucs_artifacts_when_whisperx_fails(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 Transcript 落盘前 WhisperX 失败时返回非零退出码并保留 Demucs 分离产物。"""
+    video = _create_dummy_video(tmp_path, "ladri-di-biciclette.mkv")
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    def fake_extractor(
+        _src: Path,
+        output_path: Path,
+        track_index: int | None = None,
+        cancel_token: Any = None,
+        on_progress: Any = None,
+    ) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"raw-16k-wav")
+        return output_path
+
+    monkeypatch.setattr(cli_main, "get_audio_extractor", lambda: fake_extractor)
+
+    demucs_recorded: list[list[str]] = []
+    whisperx_loaded_paths: list[str] = []
+    _patch_local_gpu_boundaries(
+        monkeypatch,
+        transcribe_segments=[],
+        aligned_segments=[],
+        demucs_recorded=demucs_recorded,
+        whisperx_loaded_paths=whisperx_loaded_paths,
+        whisperx_error=RuntimeError("CUDA out of memory"),
+    )
+
+    result = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "local", "--vocal-separation"],
+        env=WIDE_ENV,
+    )
+
+    assert result.exit_code == 1
+    assert "CUDA out of memory" in result.output
+    paths = resolve_task_paths(video, base_dir=isolated_cli_dir)
+    assert (paths.tmp_dir / "audio.wav").is_file()
+    assert (paths.tmp_dir / "demucs" / "htdemucs" / "audio" / "vocals.wav").is_file()
+
+
+def test_run_local_provider_sigint_during_demucs_returns_130(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 Demucs 执行期间收到 SIGINT 时中止子进程并返回退出码 130。"""
+    video = _create_dummy_video(tmp_path, "otto-e-mezzo.mkv")
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    def fake_extractor(
+        _src: Path,
+        output_path: Path,
+        track_index: int | None = None,
+        cancel_token: Any = None,
+        on_progress: Any = None,
+    ) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"raw-16k-wav")
+        return output_path
+
+    monkeypatch.setattr(cli_main, "get_audio_extractor", lambda: fake_extractor)
+
+    demucs_recorded: list[list[str]] = []
+    whisperx_loaded_paths: list[str] = []
+    _patch_local_gpu_boundaries(
+        monkeypatch,
+        transcribe_segments=[],
+        aligned_segments=[],
+        demucs_recorded=demucs_recorded,
+        whisperx_loaded_paths=whisperx_loaded_paths,
+        demucs_cancel_sigint=True,
+    )
+
+    result = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "local", "--vocal-separation"],
+        env=WIDE_ENV,
+    )
+
+    assert result.exit_code == SIGINT_EXIT_CODE
+    paths = resolve_task_paths(video, base_dir=isolated_cli_dir)
+    state = load_task_state(paths.state_path)
+    assert state is not None
+    assert state.status == "cancelled"

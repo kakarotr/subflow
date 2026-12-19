@@ -118,12 +118,18 @@ def run_subtitle_pipeline(
 
         # 阶段 2：执行语音识别并统一进行长句切分
         token.check_cancelled()
-        report("transcribing", 45, "正在识别意大利语语音")
+        transcribe_stage_message = "正在识别意大利语语音"
+        report("transcribing", 45, transcribe_stage_message)
+
+        def _on_transcribe_stage(message: str) -> None:
+            nonlocal transcribe_stage_message
+            transcribe_stage_message = message
+            report("transcribing", last_progress, message)
 
         def _on_transcribe_progress(ratio: float) -> None:
             mapped = 45 + round(min(max(ratio, 0.0), 1.0) * 30)
             if mapped > last_progress:
-                report("transcribing", mapped, "正在识别意大利语语音")
+                report("transcribing", mapped, transcribe_stage_message)
 
         # 仅向下传递当前 Provider 支持的可选参数，保持与轻量替身及既有子类的兼容性
         transcribe_params = inspect.signature(provider.transcribe).parameters
@@ -134,6 +140,8 @@ def run_subtitle_pipeline(
             transcribe_kwargs["work_dir"] = active_work_dir
         if "on_progress" in transcribe_params:
             transcribe_kwargs["on_progress"] = _on_transcribe_progress
+        if "on_stage" in transcribe_params:
+            transcribe_kwargs["on_stage"] = _on_transcribe_stage
 
         raw_segments = provider.transcribe(audio_input, language="it", **transcribe_kwargs)
         segments = split_long_segments(raw_segments)

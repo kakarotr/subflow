@@ -19,11 +19,12 @@ subflow = "app.cli.main:app"
 
 [project.optional-dependencies]
 # 仅在 Windows 11 + RTX 5070 Ti 运行机上通过 `uv sync --extra local-gpu` 安装
-# 后续实现本地 ASR 管线时再按需把 whisperx / demucs 加进此组
 local-gpu = [
     "torch>=2.7.0; sys_platform == 'win32'",
     "torchaudio>=2.7.0; sys_platform == 'win32'",
     "faster-whisper>=1.1.0; sys_platform == 'win32'",
+    "demucs>=4.0.1; sys_platform == 'win32'",
+    "whisperx>=3.3.1; sys_platform == 'win32'",
 ]
 
 [dependency-groups]
