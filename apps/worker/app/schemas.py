@@ -62,3 +62,29 @@ class MediaProbeResponse(CamelModel):
 
 class SaveTranscriptPayload(CamelModel):
     segments: list[SubtitleSegment]
+
+
+class MovieGlossaryEntry(CamelModel):
+    source: str = Field(min_length=1)
+    target: str = Field(min_length=1)
+
+
+class MovieContext(CamelModel):
+    title: str | None = None
+    synopsis: str | None = None
+    glossary: list[MovieGlossaryEntry] | None = None
+
+
+class CliTaskState(CamelModel):
+    task_id: str
+    title: str
+    source_path: str
+    output_path: str
+    status: TaskStatus = "pending"
+    progress: int = 0
+    stage_message: str | None = None
+    error_message: str | None = None
+    audio_track: AudioTrack | None = None
+    movie_context: MovieContext | None = None
+    segments: list[SubtitleSegment] = Field(default_factory=list)
+    updated_at: str = ""
