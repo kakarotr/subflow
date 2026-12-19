@@ -23,7 +23,10 @@ class Settings(BaseSettings):
     asr_device: str = "cuda"
     enable_vocal_separation: bool = True
 
-    elevenlabs_api_key: str = ""
+    asr_cloud_base_url: str = "https://api.groq.com/openai/v1"
+    asr_cloud_api_key: str = ""
+    asr_cloud_model: str = "whisper-large-v3"
+
     llm_base_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""

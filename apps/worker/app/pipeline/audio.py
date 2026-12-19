@@ -1,9 +1,12 @@
 import json
 import subprocess
+import threading
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
+from app.pipeline.cancellation import TaskCancellationToken
 from app.schemas import AudioTrack, MediaProbeResponse
 
 FfprobeRunner = Callable[[Path], dict[str, Any]]
@@ -166,3 +169,169 @@ def probe_audio_tracks(
         tracks=tracks,
         recommended_track_index=select_recommended_track_index(tracks),
     )
+
+
+class AudioExtractor(Protocol):
+    """音轨提取执行器协议，供核心流水线与 CLI 注入替换。"""
+
+    def __call__(
+        self,
+        source_path: Path,
+        output_path: Path,
+        track_index: int | None = None,
+        cancel_token: TaskCancellationToken | None = None,
+        on_progress: Callable[[float], None] | None = None,
+    ) -> Path: ...
+
+
+class AudioExtractionError(Exception):
+    """ffmpeg 提取音轨失败时抛出的基类异常。"""
+
+
+class FfmpegNotFoundError(AudioExtractionError):
+    """当前环境未安装或找不到 ffmpeg 可执行文件。"""
+
+
+def probe_media_duration_ms(source_path: Path, timeout: float = 10.0) -> int | None:
+    """调用 ffprobe 获取媒体总时长（毫秒），无法解析时返回 None。"""
+    cmd = [
+        "ffprobe",
+        "-v",
+        "error",
+        "-show_entries",
+        "format=duration",
+        "-of",
+        "default=noprint_wrappers=1:nokey=1",
+        str(source_path),
+    ]
+    try:
+        completed = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return None
+
+    if completed.returncode != 0:
+        return None
+
+    try:
+        seconds = float(completed.stdout.strip())
+    except ValueError:
+        return None
+
+    return int(seconds * 1000) if seconds > 0 else None
+
+
+def extract_audio_track(
+    source_path: Path,
+    output_path: Path,
+    track_index: int | None = None,
+    cancel_token: TaskCancellationToken | None = None,
+    on_progress: Callable[[float], None] | None = None,
+) -> Path:
+    """调用 ffmpeg 提取指定音轨为 16kHz 单声道 WAV，并支持进度回调与取消中止。"""
+    if cancel_token is not None:
+        cancel_token.check_cancelled()
+
+    if not source_path.is_file():
+        raise AudioExtractionError(f"视频文件不存在或不是有效文件: {source_path}")
+
+    # 仅在需要上报进度时探测总时长，探测失败不影响正常提取
+    total_duration_ms = probe_media_duration_ms(source_path) if on_progress is not None else None
+
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    map_spec = f"0:{track_index}" if track_index is not None else "0:a:0"
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-nostdin",
+        "-v",
+        "error",
+        "-i",
+        str(source_path),
+        "-map",
+        map_spec,
+        "-vn",
+        "-sn",
+        "-dn",
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-c:a",
+        "pcm_s16le",
+        "-progress",
+        "pipe:1",
+        str(output_path),
+    ]
+
+    try:
+        process = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except FileNotFoundError as exc:
+        raise FfmpegNotFoundError("未检测到 ffmpeg，请确认已安装 FFmpeg 并加入 PATH") from exc
+
+    # 后台排空 stderr，防止子进程错误日志填满管道导致死锁
+    stderr_chunks: list[str] = []
+
+    def _drain_stderr() -> None:
+        if process.stderr is not None:
+            stderr_chunks.append(process.stderr.read())
+
+    stderr_thread = threading.Thread(target=_drain_stderr, daemon=True)
+    track_ctx = cancel_token.track_process(process) if cancel_token is not None else nullcontext()
+    last_reported_pct = -1
+    returncode = 0
+
+    with process:
+        stderr_thread.start()
+        try:
+            with track_ctx:
+                if process.stdout is not None:
+                    for raw_line in process.stdout:
+                        if cancel_token is not None and cancel_token.is_cancelled:
+                            break
+                        if on_progress is None or not total_duration_ms:
+                            continue
+                        if raw_line.startswith("out_time_us="):
+                            value = raw_line.split("=", 1)[1].strip()
+                            if value.isdigit():
+                                ratio = min(max((int(value) // 1000) / total_duration_ms, 0.0), 1.0)
+                                pct = int(ratio * 100)
+                                if pct > last_reported_pct:
+                                    last_reported_pct = pct
+                                    on_progress(ratio)
+                        elif raw_line.strip() == "progress=end" and last_reported_pct < 100:
+                            last_reported_pct = 100
+                            on_progress(1.0)
+                returncode = process.wait()
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=2.0)
+            stderr_thread.join(timeout=2.0)
+
+    # 必须在判断非零退出码之前检查取消，避免被中止的子进程误报为失败
+    if cancel_token is not None:
+        cancel_token.check_cancelled()
+
+    if returncode != 0:
+        detail = "".join(stderr_chunks).strip()[:300] or f"exit code {returncode}"
+        raise AudioExtractionError(f"ffmpeg 提取音轨失败: {detail}")
+
+    if not output_path.is_file() or output_path.stat().st_size == 0:
+        raise AudioExtractionError(f"ffmpeg 未生成有效音频文件: {output_path}")
+
+    return output_path

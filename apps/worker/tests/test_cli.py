@@ -1,17 +1,24 @@
 import os
 import signal
+import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from typer.testing import CliRunner
 
+from app.asr import cloud as cloud_module
 from app.asr.base import ASRProvider
+from app.asr.cloud import CloudASRProvider
 from app.asr.mock import MockASRProvider
 from app.cli import main as cli_main
 from app.cli.sink import SIGINT_EXIT_CODE
 from app.cli.state import load_task_state, resolve_task_paths
+from app.pipeline import audio as audio_module
 from app.pipeline.audio import MediaFileNotFoundError, MediaProbeError
 from app.schemas import SubtitleSegment
 
@@ -400,3 +407,230 @@ def test_list_displays_saved_tasks_summary_and_state_path(
     assert "已完成 (100%)" in list_result.output
     assert "0/2" in list_result.output
     assert str(paths.state_path) in list_result.output
+
+
+def test_run_cloud_extracts_chunks_splits_long_segments_and_cleans_tmp(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 cloud 端到端链路：跳过人声分离、提取音轨、切片偏移还原、长句切分与落盘清理。"""
+    video = _create_dummy_video(tmp_path, "nuovo-cinema.mkv")
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    extracted_calls: list[tuple[Path, Path, int | None]] = []
+
+    def fake_extractor(
+        source_path: Path,
+        output_path: Path,
+        track_index: int | None = None,
+        cancel_token: Any = None,
+        on_progress: Any = None,
+    ) -> Path:
+        extracted_calls.append((source_path, output_path, track_index))
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        # 写入超过 max_upload_bytes（1024）的音频触发 cloud 切片链路
+        output_path.write_bytes(b"W" * 2048)
+        if on_progress is not None:
+            on_progress(1.0)
+        return output_path
+
+    monkeypatch.setattr(cli_main, "get_audio_extractor", lambda: fake_extractor)
+    monkeypatch.setattr(cloud_module, "probe_media_duration_ms", lambda _p: 30 * 60 * 1000)
+
+    def fake_cloud_ffmpeg(cmd: list[str], cancel_token: Any = None) -> tuple[int, str]:
+        if "silencedetect=noise=-35dB:d=0.5" in cmd:
+            return (
+                0,
+                "[silencedetect @ 0x1] silence_end: 900.5 | silence_duration: 1.0\n",
+            )
+        Path(cmd[-1]).write_bytes(b"mp3-chunk")
+        return 0, ""
+
+    monkeypatch.setattr(cloud_module, "_run_cancellable_ffmpeg", fake_cloud_ffmpeg)
+
+    responses = [
+        # 第一片包含一条 9.5 秒超长句与词级时间戳，验证落盘前会被统一长句切分
+        SimpleNamespace(
+            segments=[
+                SimpleNamespace(
+                    start=0.0,
+                    end=9.5,
+                    text="Buonasera amici miei. Oggi parliamo di Roma.",
+                )
+            ],
+            words=[
+                SimpleNamespace(start=0.0, end=1.0, word="Buonasera"),
+                SimpleNamespace(start=1.1, end=2.2, word="amici"),
+                SimpleNamespace(start=2.3, end=3.8, word="miei."),
+                SimpleNamespace(start=4.2, end=5.5, word="Oggi"),
+                SimpleNamespace(start=5.6, end=7.0, word="parliamo"),
+                SimpleNamespace(start=7.1, end=8.5, word="di"),
+                SimpleNamespace(start=8.6, end=9.5, word="Roma."),
+            ],
+        ),
+        # 第二片位于 900_000ms 偏移之后，验证全局时间戳偏移还原
+        SimpleNamespace(
+            segments=[SimpleNamespace(start=2.0, end=4.5, text="Arrivederci.")],
+            words=[],
+        ),
+    ]
+
+    class _FakeTranscriptions:
+        def create(self, **_kwargs: Any) -> Any:
+            return responses.pop(0)
+
+    fake_client = SimpleNamespace(audio=SimpleNamespace(transcriptions=_FakeTranscriptions()))
+    provider = CloudASRProvider(
+        model="whisper-large-v3",
+        client=fake_client,
+        max_upload_bytes=1024,
+    )
+    monkeypatch.setattr(cli_main, "get_asr_provider", lambda _name=None: provider)
+
+    result = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "cloud"],
+        env=WIDE_ENV,
+    )
+
+    assert result.exit_code == 0
+    assert "当前为 cloud 模式, 已自动跳过人声分离" in result.output
+
+    paths = resolve_task_paths(video, base_dir=isolated_cli_dir)
+    assert extracted_calls == [(video.resolve(), paths.tmp_dir / "audio.wav", 2)]
+    # Transcript 落盘成功后应自动清理任务临时目录
+    assert not paths.tmp_dir.exists()
+
+    state = load_task_state(paths.state_path)
+    assert state is not None
+    assert state.status == "completed"
+    assert [(seg.seq, seg.start_ms, seg.end_ms, seg.source_text) for seg in state.segments] == [
+        (1, 0, 3_800, "Buonasera amici miei."),
+        (2, 4_200, 9_500, "Oggi parliamo di Roma."),
+        (3, 902_000, 904_500, "Arrivederci."),
+    ]
+    # 确保词级临时字段不会序列化污染 state.json
+    assert '"words"' not in paths.state_path.read_text(encoding="utf-8")
+
+
+def test_run_retains_tmp_audio_on_failure_and_cleans_stale_files_on_force_rerun(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证识别失败时保留临时音频供排错，且下次 --force 重跑时覆盖清理旧临时文件。"""
+    video = _create_dummy_video(tmp_path, "malena.mkv")
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+
+    def fake_extractor(
+        source_path: Path,
+        output_path: Path,
+        track_index: int | None = None,
+        cancel_token: Any = None,
+        on_progress: Any = None,
+    ) -> Path:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"extracted-wav")
+        return output_path
+
+    monkeypatch.setattr(cli_main, "get_audio_extractor", lambda: fake_extractor)
+
+    class FailingCloudLikeProvider(ASRProvider):
+        requires_audio_extraction = True
+
+        def transcribe(self, audio_path: Path, language: str = "it") -> list[SubtitleSegment]:
+            raise RuntimeError("cloud rate limit")
+
+    monkeypatch.setattr(
+        cli_main,
+        "get_asr_provider",
+        lambda _name=None: FailingCloudLikeProvider(),
+    )
+
+    failed = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "cloud"],
+        env=WIDE_ENV,
+    )
+    assert failed.exit_code == 1
+
+    paths = resolve_task_paths(video, base_dir=isolated_cli_dir)
+    # 失败时应保留临时目录及已提取音轨供排查
+    assert (paths.tmp_dir / "audio.wav").is_file()
+    stale_marker = paths.tmp_dir / "stale-debug.bin"
+    stale_marker.write_bytes(b"stale")
+
+    seen_stale_during_rerun: list[bool] = []
+
+    class SucceedingCloudLikeProvider(ASRProvider):
+        requires_audio_extraction = True
+
+        def transcribe(self, audio_path: Path, language: str = "it") -> list[SubtitleSegment]:
+            seen_stale_during_rerun.append(stale_marker.exists())
+            return [
+                SubtitleSegment(seq=1, start_ms=0, end_ms=2000, source_text="Ciao Sicilia."),
+            ]
+
+    monkeypatch.setattr(
+        cli_main,
+        "get_asr_provider",
+        lambda _name=None: SucceedingCloudLikeProvider(),
+    )
+
+    rerun = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "cloud", "--force"],
+        env=WIDE_ENV,
+    )
+    assert rerun.exit_code == 0
+    assert seen_stale_during_rerun == [False]
+    assert not paths.tmp_dir.exists()
+
+
+def test_run_extraction_sigint_cancels_subprocess_and_retains_tmp_dir(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证提取阶段收到 SIGINT 时中止 ffmpeg 子进程、返回 130 并保留临时目录。"""
+    video = _create_dummy_video(tmp_path, "ladri-di-biciclette.mkv")
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: _fake_multitrack_ffprobe)
+    monkeypatch.setattr(audio_module, "probe_media_duration_ms", lambda _p: 10_000)
+
+    real_popen = subprocess.Popen
+    spawned: list[subprocess.Popen[Any]] = []
+
+    def fake_popen(cmd: list[str], **kwargs: Any) -> subprocess.Popen[Any]:
+        # 先写入部分临时产物，随后阻塞等待 SIGINT 取消
+        Path(cmd[-1]).write_bytes(b"partial-audio")
+        proc = real_popen([sys.executable, "-c", "import time; time.sleep(30)"], **kwargs)
+        spawned.append(proc)
+        threading.Timer(0.1, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
+        return proc
+
+    monkeypatch.setattr(subprocess, "Popen", fake_popen)
+
+    class CloudStubProvider(ASRProvider):
+        requires_audio_extraction = True
+
+        def transcribe(self, audio_path: Path, language: str = "it") -> list[SubtitleSegment]:
+            raise AssertionError("提取被取消后不应进入识别阶段")
+
+    monkeypatch.setattr(cli_main, "get_asr_provider", lambda _name=None: CloudStubProvider())
+
+    result = runner.invoke(
+        cli_main.app,
+        ["run", str(video), "--provider", "cloud"],
+        env=WIDE_ENV,
+    )
+
+    assert result.exit_code == SIGINT_EXIT_CODE
+    assert len(spawned) == 1
+    assert spawned[0].poll() is not None
+
+    paths = resolve_task_paths(video, base_dir=isolated_cli_dir)
+    state = load_task_state(paths.state_path)
+    assert state is not None
+    assert state.status == "cancelled"
+    assert (paths.tmp_dir / "audio.wav").is_file()

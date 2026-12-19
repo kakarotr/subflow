@@ -18,12 +18,19 @@ class CamelModel(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
 
+class WordTimestamp(CamelModel):
+    start_ms: int
+    end_ms: int
+    word: str
+
+
 class SubtitleSegment(CamelModel):
     seq: int
     start_ms: int
     end_ms: int
     source_text: str
     translated_text: str | None = None
+    words: list[WordTimestamp] | None = Field(default=None, exclude=True)
 
 
 class CreateTaskRequest(CamelModel):

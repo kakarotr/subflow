@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -21,8 +22,10 @@ from app.cli.state import (
 )
 from app.config import settings
 from app.pipeline.audio import (
+    AudioExtractor,
     FfprobeRunner,
     MediaProbeError,
+    extract_audio_track,
     probe_audio_tracks,
     run_ffprobe,
 )
@@ -39,6 +42,11 @@ app = typer.Typer(
 def get_ffprobe_runner() -> FfprobeRunner:
     """返回默认 ffprobe 执行器，供测试在最外边界替换。"""
     return run_ffprobe
+
+
+def get_audio_extractor() -> AudioExtractor:
+    """返回默认 ffmpeg 音轨提取器，供测试在最外边界替换。"""
+    return extract_audio_track
 
 
 def get_asr_provider(provider_name: str | None = None) -> ASRProvider:
@@ -232,6 +240,9 @@ def run(
             raise typer.Exit(code=1)
 
     # 4. 初始化状态、绑定 SIGINT 取消令牌并执行核心流水线
+    if force and paths.tmp_dir.exists():
+        shutil.rmtree(paths.tmp_dir, ignore_errors=True)
+
     task_id = paths.task_dir.name
     state = CliTaskState(
         task_id=task_id,
@@ -246,6 +257,7 @@ def run(
         audio_track_index=selected_track.index,
     )
     token = TaskCancellationToken(task_id)
+    audio_extractor = get_audio_extractor() if asr_provider.requires_audio_extraction else None
 
     try:
         with (
@@ -257,6 +269,8 @@ def run(
                 asr_provider=asr_provider,
                 sink=sink,
                 cancel_token=token,
+                work_dir=paths.tmp_dir,
+                audio_extractor=audio_extractor,
             )
     except KeyboardInterrupt as exc:
         err_console.print("[yellow]任务已强制中断。[/yellow]")

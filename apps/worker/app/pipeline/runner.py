@@ -1,8 +1,13 @@
+import inspect
 import logging
+import shutil
 from pathlib import Path
+from typing import Any
 
 from app.asr.base import ASRProvider
 from app.asr.factory import create_asr_provider
+from app.config import settings
+from app.pipeline.audio import AudioExtractor, extract_audio_track
 from app.pipeline.callback import ServerCallbackClient
 from app.pipeline.cancellation import (
     TaskCancellationRegistry,
@@ -10,6 +15,7 @@ from app.pipeline.cancellation import (
     TaskCancelledError,
     task_cancellation_registry,
 )
+from app.pipeline.segmentation import split_long_segments
 from app.pipeline.sink import PipelineSink
 from app.schemas import CreateTaskRequest, TaskProgressPayload, TaskStatus
 
@@ -22,16 +28,14 @@ def run_subtitle_pipeline(
     sink: PipelineSink | None = None,
     cancel_token: TaskCancellationToken | None = None,
     cancellation_registry: TaskCancellationRegistry | None = None,
+    work_dir: Path | None = None,
+    audio_extractor: AudioExtractor | None = None,
 ) -> None:
     """
-    电影语音 -> 中文字幕主流程（后续按阶段逐步填入）：
-    1. audio.py: ffmpeg 提取 16kHz 音轨
+    执行字幕生成流水线并通过 PipelineSink 上报进度与原始转录分句：
+    1. audio.py: 按需调用 ffmpeg 提取 16kHz 单声道音轨
     2. asr/: 意大利语语音识别（mock / cloud / local）
-    3. translator.py: 滑动窗口上下文 LLM 翻译（意 -> 中）
-    4. subtitle.py: 断行优化、导出 SRT 并输出终态
-
-    执行字幕生成流水线并通过 PipelineSink 上报进度与原始转录分句。
-    当前阶段打通 mock ASR 与分句落盘闭环，后续切片将逐步接入真实音频提取与翻译。
+    3. segmentation.py: 统一长句切分并在落盘 Transcript 后自动清理临时音频
     """
     logger.info("Received subtitle task: task_id=%s, source=%s", task.task_id, task.source_path)
 
@@ -64,23 +68,72 @@ def run_subtitle_pipeline(
             )
         )
 
-    try:
-        # 阶段 1：准备音轨输入并上报进入识别阶段
-        token.check_cancelled()
-        report("extracting", 15, "正在准备音频输入")
+    should_extract = audio_extractor is not None or provider.requires_audio_extraction
+    active_work_dir = (
+        work_dir
+        if work_dir is not None
+        else (settings.resolved_data_dir / "tmp" / task.task_id if should_extract else None)
+    )
 
+    try:
+        # 阶段 1：准备或提取 16kHz 单声道音轨
+        token.check_cancelled()
+        if should_extract and active_work_dir is not None:
+            # 开始新一轮提取前清空旧临时文件，避免残留产物干扰本次执行
+            if active_work_dir.exists():
+                shutil.rmtree(active_work_dir)
+            active_work_dir.mkdir(parents=True, exist_ok=True)
+
+            report("extracting", 10, "正在提取音轨")
+
+            def _on_extract_progress(ratio: float) -> None:
+                mapped = 10 + round(min(max(ratio, 0.0), 1.0) * 25)
+                if mapped > last_progress:
+                    report("extracting", mapped, "正在提取音轨")
+
+            extractor = audio_extractor or extract_audio_track
+            audio_input = extractor(
+                Path(task.source_path),
+                active_work_dir / "audio.wav",
+                track_index=task.audio_track_index,
+                cancel_token=token,
+                on_progress=_on_extract_progress,
+            )
+        else:
+            report("extracting", 15, "正在准备音频输入")
+            audio_input = Path(task.source_path)
+
+        # 阶段 2：执行语音识别并统一进行长句切分
         token.check_cancelled()
         report("transcribing", 45, "正在识别意大利语语音")
 
-        # 阶段 2：执行语音识别并持久化原始转录分句
-        segments = provider.transcribe(Path(task.source_path), language="it")
+        def _on_transcribe_progress(ratio: float) -> None:
+            mapped = 45 + round(min(max(ratio, 0.0), 1.0) * 30)
+            if mapped > last_progress:
+                report("transcribing", mapped, "正在识别意大利语语音")
+
+        # 仅向下传递当前 Provider 支持的可选参数，保持与轻量替身及既有子类的兼容性
+        transcribe_params = inspect.signature(provider.transcribe).parameters
+        transcribe_kwargs: dict[str, Any] = {}
+        if "cancel_token" in transcribe_params:
+            transcribe_kwargs["cancel_token"] = token
+        if "work_dir" in transcribe_params and active_work_dir is not None:
+            transcribe_kwargs["work_dir"] = active_work_dir
+        if "on_progress" in transcribe_params:
+            transcribe_kwargs["on_progress"] = _on_transcribe_progress
+
+        raw_segments = provider.transcribe(audio_input, language="it", **transcribe_kwargs)
+        segments = split_long_segments(raw_segments)
         logger.info("Transcribed %d segments for task_id=%s", len(segments), task.task_id)
 
+        # 阶段 3：落盘 Transcript 并在成功写入后自动清理大体积临时音频
         token.check_cancelled()
         report("transcribing", 80, "正在保存原始转录分句")
         active_sink.save_transcript(task.task_id, segments)
 
-        # 阶段 3：当前 Tracer Bullet 闭环完成后上报终态以释放服务端互斥锁
+        if active_work_dir is not None and active_work_dir.exists():
+            shutil.rmtree(active_work_dir, ignore_errors=True)
+
         token.check_cancelled()
         report("completed", 100, "任务已完成")
     except TaskCancelledError:
