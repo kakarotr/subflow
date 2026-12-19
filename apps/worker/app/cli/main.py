@@ -16,10 +16,13 @@ from app.cli.sink import (
     sigint_cancellation,
 )
 from app.cli.state import (
+    TaskStateError,
     get_cli_tasks_dir,
     list_task_states,
     load_task_state,
+    resolve_target_task_state,
     resolve_task_paths,
+    save_task_state,
 )
 from app.config import settings
 from app.pipeline.audio import (
@@ -31,9 +34,9 @@ from app.pipeline.audio import (
     run_ffprobe,
 )
 from app.pipeline.cancellation import TaskCancellationToken
-from app.pipeline.runner import run_subtitle_pipeline
+from app.pipeline.runner import run_subtitle_pipeline, run_translation_pipeline
 from app.pipeline.translator import OpenAISubtitleTranslator, SubtitleTranslator
-from app.schemas import AudioTrack, CliTaskState, CreateTaskRequest
+from app.schemas import AudioTrack, CliTaskState, CreateTaskRequest, MovieContext
 
 app = typer.Typer(
     help="SubFlow 本地意大利语电影中文字幕命令行工具",
@@ -324,4 +327,223 @@ def run(
 
     console.print(
         f"[green]任务完成[/green]，已导出纯中文字幕至：{output_path}（状态文件：{paths.state_path}）"
+    )
+
+
+def _resolve_output_path(output: Path | None, state: CliTaskState) -> Path:
+    """解析目标字幕输出路径：优先 -o/--output，其次状态记录，最后由源路径推导。"""
+    if output is not None:
+        return output.expanduser().resolve()
+    if state.output_path.strip():
+        return Path(state.output_path).expanduser().resolve()
+    source = Path(state.source_path)
+    return source.with_name(f"{source.stem}.zh.srt")
+
+
+def _ensure_output_writable(output_path: Path, *, force: bool, err_console: Console) -> None:
+    """在执行耗时或付费步骤前校验目标 .srt 覆盖保护。"""
+    if output_path.exists() and not force:
+        err_console.print(f"[red]目标字幕已存在：{output_path}（如需覆盖请显式传入 --force）[/red]")
+        raise typer.Exit(code=1)
+
+
+def _finalize_cli_task(
+    state: CliTaskState,
+    *,
+    state_path: Path,
+    output_path: Path,
+    console: Console,
+    err_console: Console,
+) -> None:
+    """根据流水线落盘的终态映射进程退出码并打印摘要。"""
+    if state.status == "cancelled":
+        err_console.print("[yellow]任务已取消。[/yellow]")
+        raise typer.Exit(code=SIGINT_EXIT_CODE)
+
+    if state.status == "failed":
+        detail = state.error_message or "未知错误"
+        err_console.print(f"[red]任务执行失败：{detail}[/red]")
+        raise typer.Exit(code=1)
+
+    console.print(
+        f"[green]任务完成[/green]，已导出纯中文字幕至：{output_path}（状态文件：{state_path}）"
+    )
+
+
+@app.command()
+def resume(
+    target: Annotated[Path, typer.Argument(help="原电影文件路径或本地任务状态 JSON 文件路径")],
+    output: Annotated[
+        Path | None,
+        typer.Option("-o", "--output", help="自定义输出字幕路径"),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="允许覆盖已有目标字幕文件"),
+    ] = False,
+) -> None:
+    """复用本地 Transcript 断点续翻剩余分句并导出纯中文 .srt 字幕"""
+    console = get_console()
+    err_console = get_console(stderr=True)
+
+    # 1. Fail-fast：定位任务状态并校验 Transcript 与目标字幕覆盖保护
+    try:
+        record = resolve_target_task_state(target, base_dir=get_tasks_base_dir())
+    except TaskStateError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    state = record.state
+    output_path = _resolve_output_path(output, state)
+    _ensure_output_writable(output_path, force=force, err_console=err_console)
+
+    # 2. 仅在存在未翻译分句时初始化翻译器；全量已译时跳过 LLM 调用直接导出
+    has_pending = any(
+        not (seg.translated_text and seg.translated_text.strip()) for seg in state.segments
+    )
+    translator: SubtitleTranslator | None = None
+    if has_pending:
+        try:
+            translator = get_translator()
+        except ValueError as exc:
+            err_console.print(f"[red]初始化翻译模型失败: {exc}[/red]")
+            raise typer.Exit(code=1) from exc
+    else:
+        console.print("[cyan]所有分句均已存在中文译文，跳过 LLM 翻译直接导出 .srt。[/cyan]")
+
+    # 3. 绑定 SIGINT 取消令牌并执行续翻与字幕导出
+    token = TaskCancellationToken(state.task_id)
+    try:
+        with (
+            CliPipelineSink(record.state_path, state, console=console) as sink,
+            sigint_cancellation(token, console=console),
+        ):
+            run_translation_pipeline(
+                task_id=state.task_id,
+                segments=state.segments,
+                sink=sink,
+                output_path=output_path,
+                translator=translator,
+                movie_context=state.movie_context,
+                cancel_token=token,
+            )
+    except KeyboardInterrupt as exc:
+        err_console.print("[yellow]任务已强制中断。[/yellow]")
+        raise typer.Exit(code=SIGINT_EXIT_CODE) from exc
+
+    _finalize_cli_task(
+        state,
+        state_path=record.state_path,
+        output_path=output_path,
+        console=console,
+        err_console=err_console,
+    )
+
+
+def _merge_retranslate_context(
+    existing_context: MovieContext | None,
+    *,
+    context_path: Path | None,
+    title: str | None,
+) -> MovieContext | None:
+    """解析重译时的 Movie Context：均未传则沿用，仅传 --title 则保留既有简介与词表。"""
+    if context_path is None and title is None:
+        return existing_context
+    if context_path is not None:
+        return load_movie_context(context_path, title=title)
+
+    normalized_title = title.strip() or None if title is not None else None
+    if normalized_title is None:
+        return existing_context
+    if existing_context is None:
+        return MovieContext(title=normalized_title)
+    return existing_context.model_copy(update={"title": normalized_title})
+
+
+@app.command()
+def retranslate(
+    target: Annotated[Path, typer.Argument(help="原电影文件路径或本地任务状态 JSON 文件路径")],
+    context: Annotated[
+        Path | None,
+        typer.Option("--context", help="新的影片上下文文件路径（支持 .json / .txt / .md）"),
+    ] = None,
+    title: Annotated[
+        str | None,
+        typer.Option("--title", help="显式指定或覆盖影片片名"),
+    ] = None,
+    output: Annotated[
+        Path | None,
+        typer.Option("-o", "--output", help="自定义输出字幕路径"),
+    ] = None,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="允许覆盖已有目标字幕文件"),
+    ] = False,
+) -> None:
+    """复用本地 Transcript 清空旧译文并全量覆盖重译纯中文 .srt 字幕"""
+    console = get_console()
+    err_console = get_console(stderr=True)
+
+    # 1. Fail-fast：在修改或清空状态前完成所有定位、覆盖保护、上下文与翻译器校验
+    try:
+        record = resolve_target_task_state(target, base_dir=get_tasks_base_dir())
+    except TaskStateError as exc:
+        err_console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    state = record.state
+    output_path = _resolve_output_path(output, state)
+    _ensure_output_writable(output_path, force=force, err_console=err_console)
+
+    try:
+        updated_context = _merge_retranslate_context(
+            state.movie_context,
+            context_path=context,
+            title=title,
+        )
+    except MovieContextError as exc:
+        err_console.print(f"[red]上下文加载失败：{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    try:
+        translator = get_translator()
+    except ValueError as exc:
+        err_console.print(f"[red]初始化翻译模型失败: {exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    # 2. 所有前置校验通过后再更新上下文、清空旧译文并先原子落盘
+    state.movie_context = updated_context
+    if updated_context is not None and updated_context.title:
+        state.title = updated_context.title
+    for segment in state.segments:
+        segment.translated_text = None
+    state.error_message = None
+    save_task_state(record.state_path, state)
+
+    # 3. 绑定 SIGINT 取消令牌并复用 Transcript 执行全量重译与导出
+    token = TaskCancellationToken(state.task_id)
+    try:
+        with (
+            CliPipelineSink(record.state_path, state, console=console) as sink,
+            sigint_cancellation(token, console=console),
+        ):
+            run_translation_pipeline(
+                task_id=state.task_id,
+                segments=state.segments,
+                sink=sink,
+                output_path=output_path,
+                translator=translator,
+                movie_context=state.movie_context,
+                cancel_token=token,
+            )
+    except KeyboardInterrupt as exc:
+        err_console.print("[yellow]任务已强制中断。[/yellow]")
+        raise typer.Exit(code=SIGINT_EXIT_CODE) from exc
+
+    _finalize_cli_task(
+        state,
+        state_path=record.state_path,
+        output_path=output_path,
+        console=console,
+        err_console=err_console,
     )

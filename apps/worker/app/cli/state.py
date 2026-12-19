@@ -19,6 +19,10 @@ STATE_FILE_NAME = "state.json"
 TMP_DIR_NAME = "tmp"
 
 
+class TaskStateError(ValueError):
+    """任务状态定位、读取或前置条件校验失败时抛出的异常。"""
+
+
 @dataclass(frozen=True)
 class CliTaskPaths:
     """单个影片在本地 CLI 状态目录下的路径集合。"""
@@ -83,6 +87,41 @@ def save_task_state(state_path: Path, state: CliTaskState) -> None:
     tmp_path = state_path.with_suffix(".json.tmp")
     tmp_path.write_text(state.model_dump_json(by_alias=True, indent=2), encoding="utf-8")
     os.replace(tmp_path, state_path)
+
+
+def resolve_target_task_state(target: Path, base_dir: Path | None = None) -> CliTaskRecord:
+    """支持通过原视频路径或状态 JSON 路径定位任务，并校验已产出 Transcript。"""
+    resolved = target.expanduser().resolve()
+
+    # 状态 JSON 路径直接加载，不强校验 state.source_path 对应的原视频是否仍存在
+    if resolved.suffix.lower() == ".json":
+        if resolved.is_dir():
+            raise TaskStateError(f"指定状态路径是目录而非 JSON 文件：{resolved}")
+        if not resolved.exists():
+            raise TaskStateError(f"任务状态文件不存在：{resolved}")
+        state_path = resolved
+    else:
+        if resolved.is_dir():
+            raise TaskStateError(f"指定路径是目录而非有效文件：{resolved}")
+        state_path = resolve_task_paths(resolved, base_dir=base_dir).state_path
+        if not state_path.is_file():
+            raise TaskStateError(
+                f"未找到该视频对应的本地任务状态：{state_path}（请先执行 subflow run）"
+            )
+
+    try:
+        state = load_task_state(state_path)
+    except (OSError, ValidationError) as exc:
+        raise TaskStateError(f"无法解析任务状态文件 {state_path}：{exc}") from exc
+
+    if state is None:
+        raise TaskStateError(f"任务状态文件不存在：{state_path}")
+    if not state.segments:
+        raise TaskStateError(
+            f"任务尚未产出 Transcript（原始转录分句），请先执行 subflow run：{state_path}"
+        )
+
+    return CliTaskRecord(state_path=state_path, state=state)
 
 
 def list_task_states(base_dir: Path | None = None) -> list[CliTaskRecord]:

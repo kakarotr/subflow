@@ -19,7 +19,13 @@ from app.pipeline.segmentation import split_long_segments
 from app.pipeline.sink import PipelineSink
 from app.pipeline.subtitle import export_chinese_srt
 from app.pipeline.translator import DEFAULT_BATCH_SIZE, SubtitleTranslator, translate_segments
-from app.schemas import CreateTaskRequest, MovieContext, TaskProgressPayload, TaskStatus
+from app.schemas import (
+    CreateTaskRequest,
+    MovieContext,
+    SubtitleSegment,
+    TaskProgressPayload,
+    TaskStatus,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -202,3 +208,114 @@ def run_subtitle_pipeline(
             logger.exception("Failed to report failure status for task_id=%s", task.task_id)
     finally:
         registry.unregister(task.task_id, token=token)
+
+
+def run_translation_pipeline(
+    task_id: str,
+    segments: list[SubtitleSegment],
+    *,
+    sink: PipelineSink,
+    output_path: Path,
+    translator: SubtitleTranslator | None = None,
+    movie_context: MovieContext | None = None,
+    cancel_token: TaskCancellationToken | None = None,
+    cancellation_registry: TaskCancellationRegistry | None = None,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+) -> None:
+    """复用已有 Transcript 仅执行待译分句翻译与纯中文 .srt 导出，不触碰音轨与 ASR。"""
+    registry = (
+        cancellation_registry if cancellation_registry is not None else task_cancellation_registry
+    )
+    token = cancel_token if cancel_token is not None else registry.register(task_id)
+
+    total = len(segments)
+    translated_initial = sum(
+        1 for seg in segments if seg.translated_text and seg.translated_text.strip()
+    )
+    last_progress = round((translated_initial / total) * 95) if total > 0 else 95
+
+    def report(
+        status: TaskStatus,
+        progress: int,
+        stage_message: str | None = None,
+        exported_output: str | None = None,
+        error_message: str | None = None,
+    ) -> None:
+        nonlocal last_progress
+        last_progress = progress
+        sink.report_progress(
+            TaskProgressPayload(
+                task_id=task_id,
+                status=status,
+                progress=progress,
+                stage_message=stage_message,
+                output_path=exported_output,
+                error_message=error_message,
+            )
+        )
+
+    try:
+        token.check_cancelled()
+        # 若仍存在未译分句则按批次补翻并实时落盘；全量已译时直接跳过翻译步骤
+        if translated_initial < total:
+            if translator is None:
+                raise ValueError("存在未翻译分句，必须提供翻译器")
+
+            report(
+                "translating", last_progress, f"正在翻译中文字幕（{translated_initial}/{total}）"
+            )
+            save_translations_fn = getattr(sink, "save_translations", None)
+
+            def _on_batch_translated(batch_map: dict[int, str], done: int, count: int) -> None:
+                if callable(save_translations_fn):
+                    save_translations_fn(task_id, batch_map)
+                mapped = round((done / count) * 95) if count > 0 else 95
+                report("translating", mapped, f"正在翻译中文字幕（{done}/{count}）")
+
+            translated_segments = translate_segments(
+                segments,
+                translator,
+                movie_context=movie_context,
+                batch_size=batch_size,
+                cancel_token=token,
+                on_batch_translated=_on_batch_translated,
+            )
+        else:
+            translated_segments = list(segments)
+
+        token.check_cancelled()
+        report("translating", 98, "正在导出纯中文 SRT 字幕")
+        exported_path = export_chinese_srt(translated_segments, output_path)
+
+        token.check_cancelled()
+        report("completed", 100, "任务已完成", exported_output=str(exported_path))
+    except TaskCancelledError:
+        logger.info("Translation pipeline cancelled for task_id=%s", task_id)
+        try:
+            sink.report_progress(
+                TaskProgressPayload(
+                    task_id=task_id,
+                    status="cancelled",
+                    progress=last_progress,
+                    stage_message="用户手动取消任务",
+                )
+            )
+        except Exception:
+            logger.exception("Failed to report cancelled status for task_id=%s", task_id)
+    except Exception as exc:
+        logger.exception("Translation pipeline failed for task_id=%s", task_id)
+        error_message = str(exc) or exc.__class__.__name__
+        try:
+            sink.report_progress(
+                TaskProgressPayload(
+                    task_id=task_id,
+                    status="failed",
+                    progress=last_progress,
+                    stage_message="任务执行失败",
+                    error_message=error_message,
+                )
+            )
+        except Exception:
+            logger.exception("Failed to report failure status for task_id=%s", task_id)
+    finally:
+        registry.unregister(task_id, token=token)

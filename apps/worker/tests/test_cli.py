@@ -17,10 +17,10 @@ from app.asr.cloud import CloudASRProvider
 from app.asr.mock import MockASRProvider
 from app.cli import main as cli_main
 from app.cli.sink import SIGINT_EXIT_CODE
-from app.cli.state import load_task_state, resolve_task_paths
+from app.cli.state import load_task_state, resolve_task_paths, save_task_state
 from app.pipeline import audio as audio_module
 from app.pipeline.audio import MediaFileNotFoundError, MediaProbeError
-from app.schemas import MovieContext, SubtitleSegment
+from app.schemas import CliTaskState, MovieContext, MovieGlossaryEntry, SubtitleSegment
 
 runner = CliRunner()
 WIDE_ENV = {"COLUMNS": "360"}
@@ -971,3 +971,435 @@ def test_run_existing_srt_skips_asr_and_llm_until_forced(
     assert asr_called
     assert llm_called
     assert "中文译文第1句。" in srt_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("command", ["resume", "retranslate"])
+def test_resume_and_retranslate_reject_missing_corrupt_or_empty_transcript_state(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    command: str,
+) -> None:
+    """验证 resume 与 retranslate 对不存在、损坏或缺少 Transcript 的状态均报错退出。"""
+    # 1. 不存在的原视频与不存在的状态 JSON
+    missing_video = tmp_path / "missing-movie.mkv"
+    res_missing_video = runner.invoke(cli_main.app, [command, str(missing_video)], env=WIDE_ENV)
+    assert res_missing_video.exit_code == 1
+    assert "未找到" in res_missing_video.output
+
+    missing_json = tmp_path / "missing-state.json"
+    res_missing_json = runner.invoke(cli_main.app, [command, str(missing_json)], env=WIDE_ENV)
+    assert res_missing_json.exit_code == 1
+    assert "不存在" in res_missing_json.output
+
+    # 2. 损坏的状态 JSON
+    corrupt_json = tmp_path / "corrupt-state.json"
+    corrupt_json.write_text("{not valid json", encoding="utf-8")
+    res_corrupt = runner.invoke(cli_main.app, [command, str(corrupt_json)], env=WIDE_ENV)
+    assert res_corrupt.exit_code == 1
+    assert "无法解析" in res_corrupt.output
+
+    # 3. 尚未产出 Transcript（segments 为空）的状态文件
+    empty_state_path = tmp_path / "empty-transcript.json"
+    save_task_state(
+        empty_state_path,
+        CliTaskState(
+            task_id="empty-task",
+            title="Empty Movie",
+            source_path=str(tmp_path / "empty.mkv"),
+            output_path=str(tmp_path / "empty.zh.srt"),
+            segments=[],
+        ),
+    )
+    res_empty = runner.invoke(cli_main.app, [command, str(empty_state_path)], env=WIDE_ENV)
+    assert res_empty.exit_code == 1
+    assert "Transcript" in res_empty.output
+
+
+def _save_partial_state(
+    video: Path,
+    base_dir: Path,
+    *,
+    output_path: Path | None = None,
+    translated_count: int = 6,
+    total_count: int = 9,
+    movie_context: MovieContext | None = None,
+    title: str | None = None,
+) -> Path:
+    """在隔离目录中写入一个含已译/未译分句的本地任务状态 JSON。"""
+    paths = resolve_task_paths(video, base_dir=base_dir)
+    target_out = output_path or video.with_name(f"{video.stem}.zh.srt")
+    segments = [
+        SubtitleSegment(
+            seq=i,
+            start_ms=(i - 1) * 1000,
+            end_ms=i * 1000,
+            source_text=f"Battuta italiana {i}.",
+            translated_text=f"旧中文{i}" if i <= translated_count else None,
+        )
+        for i in range(1, total_count + 1)
+    ]
+    save_task_state(
+        paths.state_path,
+        CliTaskState(
+            task_id=paths.task_dir.name,
+            title=title or video.stem,
+            source_path=str(video.resolve()),
+            output_path=str(target_out.resolve()),
+            status="failed" if translated_count < total_count else "translating",
+            movie_context=movie_context,
+            segments=segments,
+        ),
+    )
+    return paths.state_path
+
+
+def test_resume_translates_only_remaining_segments_via_video_path_and_state_json(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 resume 支持原视频与状态 JSON 双定位（含原视频已删除），仅补翻剩余分句且不重跑 ASR。"""
+
+    def forbid_media(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("resume 不应调用 ffprobe/ffmpeg/ASR")
+
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: forbid_media)
+    monkeypatch.setattr(cli_main, "get_audio_extractor", lambda: forbid_media)
+    monkeypatch.setattr(cli_main, "get_asr_provider", forbid_media)
+
+    seen_calls: list[tuple[list[int], list[int]]] = []
+
+    class RecordingTranslator:
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            seen_calls.append(
+                (
+                    [seg.seq for seg in batch],
+                    [seg.seq for seg in (previous_translations or [])],
+                )
+            )
+            return {seg.seq: f"补翻中文{seg.seq}" for seg in batch}
+
+    monkeypatch.setattr(cli_main, "get_translator", lambda: RecordingTranslator())
+
+    # 1. 通过原视频路径定位并补翻前 6 句已译、后 3 句未译的任务
+    video_a = _create_dummy_video(tmp_path, "resume-by-video.mkv")
+    state_a = _save_partial_state(video_a, isolated_cli_dir, translated_count=6, total_count=9)
+    res_a = runner.invoke(cli_main.app, ["resume", str(video_a)], env=WIDE_ENV)
+
+    assert res_a.exit_code == 0
+    assert seen_calls == [([7, 8, 9], [2, 3, 4, 5, 6])]
+    srt_a = video_a.with_name("resume-by-video.zh.srt")
+    assert srt_a.is_file()
+    srt_a_text = srt_a.read_text(encoding="utf-8")
+    assert "Battuta italiana" not in srt_a_text
+    assert "旧中文1" in srt_a_text
+    assert "补翻中文9" in srt_a_text
+    loaded_a = load_task_state(state_a)
+    assert loaded_a is not None and loaded_a.status == "completed"
+
+    # 2. 删除原视频文件后通过状态 JSON 路径定位仍可正常补翻导出
+    seen_calls.clear()
+    video_b = _create_dummy_video(tmp_path, "moved-movie.mkv")
+    state_b = _save_partial_state(video_b, isolated_cli_dir, translated_count=2, total_count=4)
+    video_b.unlink()
+    assert not video_b.exists()
+
+    res_b = runner.invoke(cli_main.app, ["resume", str(state_b)], env=WIDE_ENV)
+
+    assert res_b.exit_code == 0
+    assert seen_calls == [([3, 4], [1, 2])]
+    srt_b = tmp_path / "moved-movie.zh.srt"
+    assert srt_b.is_file()
+    srt_b_text = srt_b.read_text(encoding="utf-8")
+    assert "旧中文2" in srt_b_text
+    assert "补翻中文4" in srt_b_text
+    loaded_b = load_task_state(state_b)
+    assert loaded_b is not None and loaded_b.status == "completed"
+
+
+def test_resume_skips_llm_and_exports_srt_when_all_segments_translated(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证所有分句已有译文时，resume 跳过 LLM 初始化与调用并直接导出纯中文 .srt。"""
+    video = _create_dummy_video(tmp_path, "all-done.mkv")
+    state_path = _save_partial_state(video, isolated_cli_dir, translated_count=3, total_count=3)
+
+    def forbid_translator() -> Any:
+        raise AssertionError("全量已译时不应初始化或调用翻译器")
+
+    monkeypatch.setattr(cli_main, "get_translator", forbid_translator)
+
+    result = runner.invoke(cli_main.app, ["resume", str(state_path)], env=WIDE_ENV)
+
+    assert result.exit_code == 0
+    assert "跳过 LLM" in result.output
+    srt_path = video.with_name("all-done.zh.srt")
+    assert srt_path.is_file()
+    srt_text = srt_path.read_text(encoding="utf-8")
+    assert "旧中文1" in srt_text
+    assert "旧中文3" in srt_text
+    assert "Battuta italiana" not in srt_text
+    loaded = load_task_state(state_path)
+    assert loaded is not None and loaded.status == "completed"
+
+
+def test_retranslate_updates_or_reuses_movie_context_and_tolerates_missing_video(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 retranslate 支持更新/合并/沿用 Movie Context 清空重译，且原视频缺失时仍可完成。"""
+
+    def forbid_media(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("retranslate 不应调用 ffprobe/ffmpeg/ASR")
+
+    monkeypatch.setattr(cli_main, "get_ffprobe_runner", lambda: forbid_media)
+    monkeypatch.setattr(cli_main, "get_audio_extractor", lambda: forbid_media)
+    monkeypatch.setattr(cli_main, "get_asr_provider", forbid_media)
+
+    seen_contexts: list[MovieContext | None] = []
+    seen_seqs: list[list[int]] = []
+
+    class ContextRecordingTranslator:
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            seen_contexts.append(movie_context)
+            seen_seqs.append([seg.seq for seg in batch])
+            tag = movie_context.title if movie_context and movie_context.title else "沿用"
+            return {seg.seq: f"{tag}-新译{seg.seq}" for seg in batch}
+
+    monkeypatch.setattr(cli_main, "get_translator", lambda: ContextRecordingTranslator())
+
+    initial_context = MovieContext(
+        title="旧片名",
+        synopsis="旧简介",
+        glossary=[MovieGlossaryEntry(source="Roma", target="罗马")],
+    )
+    video = _create_dummy_video(tmp_path, "retranslate-movie.mkv")
+    state_path = _save_partial_state(
+        video,
+        isolated_cli_dir,
+        translated_count=3,
+        total_count=3,
+        movie_context=initial_context,
+        title="旧片名",
+    )
+
+    # 1. 不传 --context / --title：沿用已有 Movie Context 全量清空覆盖重译
+    res_reuse = runner.invoke(cli_main.app, ["retranslate", str(video)], env=WIDE_ENV)
+    assert res_reuse.exit_code == 0
+    assert seen_seqs == [[1, 2, 3]]
+    assert seen_contexts == [initial_context]
+    srt_path = video.with_name("retranslate-movie.zh.srt")
+    assert "旧片名-新译1" in srt_path.read_text(encoding="utf-8")
+    assert "旧中文1" not in srt_path.read_text(encoding="utf-8")
+
+    # 2. 仅传 --title：保留原有 synopsis 与 glossary，仅覆盖片名
+    seen_contexts.clear()
+    seen_seqs.clear()
+    res_title = runner.invoke(
+        cli_main.app,
+        ["retranslate", str(video), "--title", "修订片名", "--force"],
+        env=WIDE_ENV,
+    )
+    assert res_title.exit_code == 0
+    assert seen_seqs == [[1, 2, 3]]
+    assert seen_contexts[0] == MovieContext(
+        title="修订片名",
+        synopsis="旧简介",
+        glossary=[MovieGlossaryEntry(source="Roma", target="罗马")],
+    )
+    state_after_title = load_task_state(state_path)
+    assert state_after_title is not None
+    assert state_after_title.title == "修订片名"
+    assert state_after_title.movie_context == seen_contexts[0]
+
+    # 3. 删除原视频后通过状态 JSON 传入新的 --context 文件更新上下文并覆盖重译
+    video.unlink()
+    assert not video.exists()
+    new_ctx_file = tmp_path / "new-context.json"
+    new_ctx_file.write_text(
+        '{"title": "全新片名", "synopsis": "新简介", '
+        '"glossary": [{"source": "Jep", "target": "捷普"}]}',
+        encoding="utf-8",
+    )
+    seen_contexts.clear()
+    seen_seqs.clear()
+    res_new_ctx = runner.invoke(
+        cli_main.app,
+        ["retranslate", str(state_path), "--context", str(new_ctx_file), "--force"],
+        env=WIDE_ENV,
+    )
+    assert res_new_ctx.exit_code == 0
+    expected_new_ctx = MovieContext(
+        title="全新片名",
+        synopsis="新简介",
+        glossary=[MovieGlossaryEntry(source="Jep", target="捷普")],
+    )
+    assert seen_seqs == [[1, 2, 3]]
+    assert seen_contexts == [expected_new_ctx]
+    assert "全新片名-新译3" in srt_path.read_text(encoding="utf-8")
+    state_final = load_task_state(state_path)
+    assert state_final is not None
+    assert state_final.title == "全新片名"
+    assert state_final.movie_context == expected_new_ctx
+    assert state_final.status == "completed"
+
+
+@pytest.mark.parametrize("command", ["resume", "retranslate"])
+def test_resume_and_retranslate_fail_fast_on_existing_srt_without_mutating_state(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    command: str,
+) -> None:
+    """验证目标 .srt 已存在且未传 --force 时立即报错退出、不调用 LLM 且不破坏已有译文与上下文。"""
+    video = _create_dummy_video(tmp_path, f"guard-{command}.mkv")
+    srt_path = video.with_name(f"guard-{command}.zh.srt")
+    srt_path.write_text("1\n00:00:00,000 --> 00:00:01,000\n已有字幕\n", encoding="utf-8")
+    initial_context = MovieContext(title="原片名", synopsis="原简介")
+    state_path = _save_partial_state(
+        video,
+        isolated_cli_dir,
+        translated_count=2,
+        total_count=3,
+        movie_context=initial_context,
+        title="原片名",
+    )
+
+    llm_called = False
+
+    class SpyTranslator:
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            nonlocal llm_called
+            llm_called = True
+            return {seg.seq: f"新译{seg.seq}" for seg in batch}
+
+    monkeypatch.setattr(cli_main, "get_translator", lambda: SpyTranslator())
+
+    args = [command, str(state_path)]
+    if command == "retranslate":
+        args.extend(["--title", "不应写入的新片名"])
+
+    blocked = runner.invoke(cli_main.app, args, env=WIDE_ENV)
+    assert blocked.exit_code == 1
+    assert "目标字幕已存在" in blocked.output
+    assert not llm_called
+    assert "已有字幕" in srt_path.read_text(encoding="utf-8")
+
+    # 校验状态文件中的旧译文与旧上下文完全未被改动
+    state_after_block = load_task_state(state_path)
+    assert state_after_block is not None
+    assert state_after_block.title == "原片名"
+    assert state_after_block.movie_context == initial_context
+    assert state_after_block.segments[0].translated_text == "旧中文1"
+    assert state_after_block.segments[1].translated_text == "旧中文2"
+
+    # 通过 -o 输出到新路径可绕开旧 .srt 顺利导出
+    alt_out = tmp_path / "exports" / f"{command}-alt.zh.srt"
+    alt_result = runner.invoke(
+        cli_main.app,
+        [command, str(state_path), "-o", str(alt_out)],
+        env=WIDE_ENV,
+    )
+    assert alt_result.exit_code == 0
+    assert llm_called
+    assert alt_out.is_file()
+    assert "新译3" in alt_out.read_text(encoding="utf-8")
+
+
+def test_retranslate_sigint_preserves_completed_batch_and_resume_finishes_export(
+    tmp_path: Path,
+    isolated_cli_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """验证 retranslate 批次边界收到 SIGINT 返回 130 并保留已译批次，随后 resume 仅补翻剩余批次。"""
+    video = _create_dummy_video(tmp_path, "interrupt-retranslate.mkv")
+    state_path = _save_partial_state(
+        video,
+        isolated_cli_dir,
+        translated_count=42,
+        total_count=42,
+    )
+
+    class InterruptFirstBatchTranslator:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            self.calls += 1
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(0.05)
+            return {seg.seq: f"重译{seg.seq}" for seg in batch}
+
+    interrupting = InterruptFirstBatchTranslator()
+    monkeypatch.setattr(cli_main, "get_translator", lambda: interrupting)
+
+    res_cancel = runner.invoke(cli_main.app, ["retranslate", str(state_path)], env=WIDE_ENV)
+    assert res_cancel.exit_code == SIGINT_EXIT_CODE
+    assert interrupting.calls == 1
+    srt_path = video.with_name("interrupt-retranslate.zh.srt")
+    assert not srt_path.exists()
+
+    state_mid = load_task_state(state_path)
+    assert state_mid is not None
+    assert state_mid.status == "cancelled"
+    assert sum(1 for seg in state_mid.segments if seg.translated_text) == 40
+    assert state_mid.segments[0].translated_text == "重译1"
+    assert state_mid.segments[40].translated_text is None
+
+    # 紧接着执行 resume：仅补翻剩余 2 句（seq 41、42）并导出完整纯中文 .srt
+    resumed_calls: list[tuple[list[int], list[int]]] = []
+
+    class FinishTranslator:
+        def translate_batch(
+            self,
+            batch: list[SubtitleSegment],
+            *,
+            movie_context: MovieContext | None = None,
+            previous_translations: list[SubtitleSegment] | None = None,
+        ) -> dict[int, str]:
+            resumed_calls.append(
+                (
+                    [seg.seq for seg in batch],
+                    [seg.seq for seg in (previous_translations or [])],
+                )
+            )
+            return {seg.seq: f"续翻{seg.seq}" for seg in batch}
+
+    monkeypatch.setattr(cli_main, "get_translator", lambda: FinishTranslator())
+
+    res_resume = runner.invoke(cli_main.app, ["resume", str(state_path)], env=WIDE_ENV)
+    assert res_resume.exit_code == 0
+    assert resumed_calls == [([41, 42], [36, 37, 38, 39, 40])]
+    assert srt_path.is_file()
+    srt_text = srt_path.read_text(encoding="utf-8")
+    assert "重译1" in srt_text
+    assert "续翻42" in srt_text
+    state_done = load_task_state(state_path)
+    assert state_done is not None and state_done.status == "completed"
