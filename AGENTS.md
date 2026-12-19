@@ -5,7 +5,7 @@ SubFlow 是一个纯本地运行的个人电影字幕生成工具：识别意大
 - 顶层目录与职责：
   - `apps/web`（`@subflow/web`）：前端单页应用，源码位于 `src/`（按 `components/`、`features/`、`libs/`、`services/` 拆分），开发态代理 `/api` 至服务端。
   - `apps/server`（`@subflow/server`）：Node 服务端，源码位于 `src/`（`app.ts`、`routes/`、`services/`、`database/`、`libs/`），唯一负责读写 SQLite（`data/subflow.db`）并编排任务端。
-  - `apps/worker`（`@subflow/worker`）：Python 任务端，源码位于 `app/`（`api/`、`asr/`、`pipeline/`、`schemas.py`、`config.py`），通过薄 `package.json` 桥接至 pnpm/Turborepo，负责音视频处理、语音识别与字幕翻译流水线。
+  - `apps/worker`（`@subflow/worker`）：Python 任务端，源码位于 `app/`（`api/`、`asr/`、`cli/`、`pipeline/`、`schemas.py`、`config.py`），通过薄 `package.json` 桥接至 pnpm/Turborepo，负责音视频处理、语音识别、字幕翻译流水线与独立 `subflow` CLI。
   - `packages/shared`（`@subflow/shared`）：前后端共享 TypeScript 类型与 Zod 校验契约（`zod` 版本通过 `pnpm-workspace.yaml` 的 `catalog` 统一锁定，并由该包对外复用）。
   - `data/`：本地运行时数据目录（SQLite 数据库、临时音轨与字幕产物，已 git 忽略，勿提交）。
 
@@ -56,11 +56,11 @@ SubFlow 是一个纯本地运行的个人电影字幕生成工具：识别意大
 - 根据修改范围运行相关测试与检查。
 - 无法运行时，明确说明未验证的内容及原因。
 - 常用命令（均在仓库根目录执行，JS/TS 侧使用 `pnpm`，Python 侧使用 `uv run`）：
-  - 启动开发：`pnpm dev`（同时启动三端）、`pnpm dev:app`（仅 web + server）、`pnpm dev:web` / `pnpm dev:server` / `pnpm dev:worker`
+  - 启动开发与 CLI：`pnpm dev`（同时启动三端）、`pnpm dev:app`（仅 web + server）、`pnpm dev:web` / `pnpm dev:server` / `pnpm dev:worker`、`pnpm subflow`（或 `uv run --project apps/worker subflow`）
   - 依赖同步：`pnpm bootstrap`（macOS / 通用环境）；Windows 5070 Ti 需额外运行 `pnpm --filter @subflow/worker sync:gpu`
   - 检查与构建：`pnpm lint`、`pnpm format:check`（自动格式化：`pnpm format`）、`pnpm typecheck`、`pnpm build`
   - 数据库 Schema 同步：`pnpm --filter @subflow/server db:push`
-  - Worker 单端检查：`uv run --directory apps/worker ruff check .`、`uv run --directory apps/worker ruff format --check .`
+  - Worker 单端检查与测试：`uv run --directory apps/worker ruff check .`、`uv run --directory apps/worker ruff format --check .`、`uv run --directory apps/worker pytest`
   - 特殊环境限制：macOS Intel 开发机无 NVIDIA GPU 且不安装 `local-gpu` 依赖，无法在本地验证 `ASR_PROVIDER=local` 及 CUDA 推理路径，相关改动需在 Windows 11（RTX 5070 Ti）环境实测。
 
 ## Agent skills
