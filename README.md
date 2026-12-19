@@ -109,7 +109,7 @@ uv run --directory apps/worker pytest
 | `ASR_PROVIDER` | ASR 引擎模式（`mock` / `cloud` / `local`） | `cloud` |
 | `ASR_MODEL` / `ASR_DEVICE` | 本地 ASR 模型与设备 | `large-v3` / `cuda` |
 | `ENABLE_VOCAL_SEPARATION` | 是否启用人声分离 | `true` |
-| `ELEVENLABS_API_KEY` | 云端 ASR API Key（`ASR_PROVIDER=cloud` 时使用） | 空 |
+| `ASR_CLOUD_BASE_URL` / `ASR_CLOUD_API_KEY` / `ASR_CLOUD_MODEL` | 云端 ASR 配置（OpenAI 兼容 Whisper 协议，`ASR_PROVIDER=cloud` 时使用） | `https://api.groq.com/openai/v1` / 空 / `whisper-large-v3` |
 | `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` | 字幕翻译 LLM 配置 | 空 |
 
 ## 相关文档
